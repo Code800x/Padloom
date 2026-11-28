@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="300" viewBox="0 0 520 300">
+<title>Flydigi Vader 4 Pro — vista traseira</title>
+<defs>
+ <radialGradient id="shell" cx=".45" cy=".16" r=".98"><stop stop-color="#46464a"/><stop offset=".45" stop-color="#323337"/><stop offset="1" stop-color="#16171a"/></radialGradient>
+ <linearGradient id="grip" x2=".9" y2=".65"><stop stop-color="#17181b"/><stop offset=".22" stop-color="#333438"/><stop offset=".52" stop-color="#434449"/><stop offset="1" stop-color="#292a2e"/></linearGradient>
+ <linearGradient id="trigger" x2=".62" y2="1"><stop stop-color="#515257"/><stop offset=".34" stop-color="#333438"/><stop offset="1" stop-color="#15161a"/></linearGradient>
+ <linearGradient id="key" x2=".4" y2="1"><stop stop-color="#515256"/><stop offset=".55" stop-color="#343539"/><stop offset="1" stop-color="#232428"/></linearGradient>
+ <pattern id="grit" width="2.8" height="2.8" patternUnits="userSpaceOnUse"><path d="m.3 1 .8-.5m.7 1.8 .6-.3" stroke="#b9bbc0" stroke-width=".48" opacity=".27"/></pattern>
+ <path id="body" d="M75 243C65 196 88 106 109 60Q115 45 132 40L157 25Q177 17 209 19L229 24H293L312 19Q347 17 364 26L387 39Q403 44 410 58C433 112 454 201 445 246Q441 265 402 278Q398 278 392 267L356 207Q348 193 334 193H184Q170 193 161 209L119 274Q116 280 110 277Q81 268 75 254Z"/>
+ <path id="handle" d="M103 99Q120 104 137 105Q149 106 151 119L159 164Q161 176 168 177H190Q166 184 154 207L117 273Q113 279 107 275Q80 265 76 251C69 218 83 149 103 99Z"/>
+ <g id="top"><path d="M105 64Q108 52 122 46L151 29Q175 12 205 15L213 20V27Q183 30 164 45Q144 61 113 74Q105 77 105 64Z" fill="#202124" stroke="#74757a"/>
+ <path d="M125 60Q122 33 144 24Q158 19 178 25Q171 49 130 62Z" fill="url(#trigger)" stroke="#202125" stroke-width="1.7"/><path d="M131 39q9-16 26-15" fill="none" stroke="#808185" opacity=".65"/></g>
+ <g id="lock"><rect x="-4" y="-13" width="8" height="26" rx="4" fill="#18191b" stroke="#626368"/><circle cy="-6" r="3.4" fill="#48494e" stroke="#15161a"/></g>
+</defs>
+<use href="#body" transform="translate(0 2)" fill="#191a1d" stroke="#606166"/>
+<use href="#body" fill="url(#shell)" stroke="#747579" stroke-width="1.3"/>
+<g fill="url(#grip)" stroke="#292a2d"><use href="#handle"/><use href="#handle" transform="translate(520) scale(-1 1)"/></g>
+<g fill="url(#grit)"><use href="#handle"/><use href="#handle" transform="translate(520) scale(-1 1)"/></g>
+<use href="#top"/><use href="#top" transform="translate(520) scale(-1 1)"/>
+<path d="M190 27q25-4 36 1h68q11-5 35-1l-17 16q-5 6-17 7h-71q-10-1-16-7z" fill="url(#trigger)" stroke="#232428"/>
+<rect x="249" y="23" width="22" height="5" rx="2.5" fill="#131417" stroke="#636468" stroke-width=".7"/>
+<g transform="translate(199 91) rotate(-5)"><use href="#lock"/></g><g transform="translate(321 91) rotate(5)"><use href="#lock"/></g>
+<rect x="215" y="80" width="89" height="46" rx="4" fill="#212226" stroke="#515258" stroke-width=".7"/>
+<g font-family="sans-serif" fill="#bdc0c4"><text x="220" y="89" font-size="4.4" font-weight="bold">VADER 4 PRO</text><text x="220" y="96" font-size="3.5">Wireless Gaming Controller</text><text x="220" y="103" font-size="3.1">FLYDIGI</text><text x="220" y="119" font-size="6.4">CE</text></g>
+<path d="M235 110h29m-29 3h20m-20 3h23m-23 3h17" stroke="#85878b" stroke-width=".65"/><rect x="286" y="83" width="13" height="40" rx="1" fill="#c5c6c8"/>
+<path d="M288 86h9m-8 2h8m-9 3h10m-10 2h10m-9 2h9m-10 3h10m-10 2h9m-9 3h10m-10 2h10m-10 3h8m-7 2h7m-8 3h9m-9 2h9m-10 2h9" stroke="#3b3c41" stroke-width=".9"/>
+<g stroke="#151619" stroke-width="1.7" fill="url(#key)">
+<rect x="207" y="145" width="25" height="17" rx="4"/><rect x="288" y="145" width="25" height="17" rx="4"/>
+<path d="m174 154 12-9q3-1 3 3l-1 17-13 10q-2 1-2-2z"/><path d="m346 154-12-9q-3-1-3 3l1 17 13 10q2 1 2-2z"/></g>
+<rect x="246" y="149" width="28" height="9" rx="4.5" fill="#151619" stroke="#67686c" stroke-width=".7"/><rect x="255" y="150" width="10" height="7" rx="3" fill="#56575a"/>
+<g font-family="sans-serif" font-size="4.5" fill="#b0b2b6" text-anchor="middle"><text x="179" y="181">M2</text><text x="219" y="170">M4</text><text x="300" y="170">M3</text><text x="341" y="181">M1</text></g>
+<g fill="#15161a" stroke="#505156"><circle cx="100" cy="258" r="3.1"/><circle cx="420" cy="258" r="3.1"/></g>
+</svg>

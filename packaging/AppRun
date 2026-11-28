@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+appdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+runtime="$appdir/app/runtime"
+lib="$runtime/lib"
+export QT_PLUGIN_PATH="$lib/qt6/plugins"
+export QML_IMPORT_PATH="$lib/qt6/qml"
+export QML2_IMPORT_PATH="$QML_IMPORT_PATH"
+unset FONTCONFIG_SYSROOT
+export FONTCONFIG_PATH="$runtime"
+export PADLOOM_BUNDLED_FONTS=1
+export FONTCONFIG_FILE="$runtime/fonts.conf"
+export QT_QPA_FONTDIR="$runtime/fonts"
+export QT_QUICK_BACKEND="${QT_QUICK_BACKEND:-software}"
+unset LD_PRELOAD LD_LIBRARY_PATH QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM_PLUGIN_PATH QT_STYLE_OVERRIDE QT_QUICK_CONTROLS_CONF QT_SELECT
+export QT_QUICK_CONTROLS_STYLE=Basic
+case "${1-}" in
+  --cli) shift; binary=vader4 ;;
+  *) binary=padloom ;;
+esac
+exec "$lib/ld-linux-x86-64.so.2" --library-path "$lib" "$appdir/usr/bin/$binary" "$@"

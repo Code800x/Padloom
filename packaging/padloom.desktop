@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Padloom
+Comment=Configure o Flydigi Vader 4 Pro por USB
+Exec=padloom
+Icon=padloom
+Terminal=false
+Categories=Settings;HardwareSettings;

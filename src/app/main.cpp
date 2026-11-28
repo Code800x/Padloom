@@ -1,46 +1,26 @@
-#include <QGuiApplication>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QProcess>
-
-class Controller final : public QObject {
-    Q_OBJECT
-    Q_PROPERTY(bool busy READ busy NOTIFY changed)
-    Q_PROPERTY(QString status READ status NOTIFY changed)
-public:
-    Controller() {
-        connect(&reader, &QProcess::stateChanged, this, &Controller::changed);
-        connect(&reader, &QProcess::errorOccurred, this, [this](auto) {
-            result = reader.errorString();
-            emit changed();
-        });
-        connect(&reader, &QProcess::finished, this, [this](int code, QProcess::ExitStatus exit) {
-            result = QString::fromUtf8(code == 0 && exit == QProcess::NormalExit
-                ? reader.readAllStandardOutput() : reader.readAllStandardError()).trimmed();
-            if (result.isEmpty()) result = tr("A consulta foi interrompida.");
-            emit changed();
-        });
-    }
-    bool busy() const { return reader.state() != QProcess::NotRunning; }
-    QString status() const { return result; }
-    Q_INVOKABLE void identify() {
-        if (busy()) return;
-        result = tr("Consultando o controle…");
-        reader.start(QCoreApplication::applicationDirPath() + "/vader4", QStringList{});
-    }
-signals:
-    void changed();
-private:
-    QProcess reader;
-    QString result;
-};
+#include <fontconfig/fontconfig.h>
+#include "controller.hpp"
+#include "axis_monitor.hpp"
 
 int main(int argc, char **argv) {
+    if (qEnvironmentVariableIsSet("PADLOOM_BUNDLED_FONTS")) {
+        auto *config=FcConfigCreate();
+        auto path=qgetenv("FONTCONFIG_FILE");
+        if (!config || !FcConfigParseAndLoad(config,reinterpret_cast<const FcChar8*>(path.constData()),FcTrue)
+                || !FcConfigBuildFonts(config) || !FcConfigSetCurrent(config)) {
+            qWarning("Falha ao carregar as fontes incluídas no AppImage.");
+        }
+        if(config) FcConfigDestroy(config);
+    }
     QGuiApplication app(argc, argv);
+    app.setApplicationName("Padloom");
+    app.setDesktopFileName("padloom");
     Controller controller;
+    AxisMonitor monitor;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("controller", &controller);
+    engine.rootContext()->setContextProperty("axisMonitor", &monitor);
     engine.load(QUrl("qrc:/qml/Main.qml"));
     return engine.rootObjects().isEmpty() ? 1 : app.exec();
 }
-#include "main.moc"
+

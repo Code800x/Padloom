@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="300" viewBox="0 0 520 300">
+<title>Flydigi Vader 4 Pro — vista frontal</title>
+<defs>
+ <radialGradient id="shell" cx=".40" cy=".18" r=".88"><stop stop-color="#505055"/><stop offset=".36" stop-color="#393a3e"/><stop offset=".74" stop-color="#25262a"/><stop offset=".93" stop-color="#191a1e"/><stop offset="1" stop-color="#101115"/></radialGradient>
+ <linearGradient id="edge" x2=".35" y2="1"><stop stop-color="#98999c"/><stop offset=".29" stop-color="#505154"/><stop offset=".72" stop-color="#24252a"/><stop offset="1" stop-color="#121318"/></linearGradient>
+ <linearGradient id="metal" x2=".75" y2="1"><stop stop-color="#67686c"/><stop offset=".17" stop-color="#dddbd2"/><stop offset=".38" stop-color="#84857f"/><stop offset=".57" stop-color="#cbcbc4"/><stop offset=".8" stop-color="#777774"/><stop offset="1" stop-color="#d1d0c9"/></linearGradient>
+ <linearGradient id="chrome" x2=".75" y2="1"><stop stop-color="#acadb0"/><stop offset=".3" stop-color="#27292c"/><stop offset=".54" stop-color="#a3a6a6"/><stop offset="1" stop-color="#383a3c"/></linearGradient>
+ <linearGradient id="v" x2=".75" y2="1"><stop stop-color="#48484c"/><stop offset=".55" stop-color="#313237"/><stop offset="1" stop-color="#1e1f22"/></linearGradient>
+ <linearGradient id="rgb"><stop stop-color="#32e2ef"/><stop offset=".48" stop-color="#a4abff"/><stop offset="1" stop-color="#f55498"/></linearGradient>
+ <linearGradient id="key" x2=".65" y2="1"><stop stop-color="#94979e"/><stop offset=".38" stop-color="#6e7279"/><stop offset=".78" stop-color="#565a61"/><stop offset="1" stop-color="#2e3138"/></linearGradient>
+ <radialGradient id="rubber" cx=".4" cy=".25" r=".83"><stop stop-color="#47474b"/><stop offset=".56" stop-color="#353539"/><stop offset=".84" stop-color="#28292b"/><stop offset="1" stop-color="#17181a"/></radialGradient>
+ <pattern id="knurl" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 0l2.4 2.4M0 2.4L2.4 0" stroke="#252527" stroke-width=".48"/></pattern>
+ <pattern id="grain" width="4" height="3" patternUnits="userSpaceOnUse"><path d="M.5 .5h.35M2.7 1.9h.35" stroke="#dedde0" stroke-width=".48" opacity=".18"/></pattern>
+ <path id="body" d="M185 18Q154 18 134 29L115 39Q108 42 104 57C87 103 68 149 62 198Q57 232 63 252Q67 264 88 271Q99 277 106 274L168 216Q173 210 181 210H338Q347 210 352 215L416 274Q422 278 442 268Q454 262 457 251C469 203 447 129 417 56Q412 42 406 39L381 27Q361 18 335 18Z"/>
+ <g id="shoulder"><path d="M123 40Q124 31 146 22Q163 15 185 16L199 21Z" fill="url(#edge)" stroke="#303034" stroke-width="1.3"/></g>
+ <g id="stick">
+  <circle cy="2" r="37" fill="#131417" stroke="#48494b"/>
+  <circle cy="1" r="35.6" fill="url(#metal)"/><circle cy="1" r="35.6" fill="url(#knurl)"/>
+  <circle cy="-1" r="34.6" fill="url(#metal)" stroke="#c1bfb9" stroke-width=".55"/>
+  <circle cy="-1" r="32.7" fill="none" stroke="#555550" stroke-width="1.6" stroke-dasharray="1 4.1"/>
+  <circle cy="-1" r="28.4" fill="#1a1b1d" stroke="#565759"/><circle cy="-1" r="25" fill="url(#chrome)"/>
+  <circle cy="-1" r="19" fill="#121317"/><circle cy="-3" r="13" fill="#67686b"/>
+  <circle cy="-4" r="23" fill="#17181b" stroke="#121315" stroke-width="1.2"/>
+  <circle cy="-5" r="21.5" fill="none" stroke="#717276" stroke-opacity=".75" stroke-width="2.4" stroke-dasharray="1 1.8"/>
+  <circle cy="-6" r="19.6" fill="url(#rubber)" stroke="#49494c"/>
+  <g font-family="sans-serif" font-size="3.4" font-weight="bold" fill="#222325"><text x="13" y="-26" transform="rotate(23 13 -26)">MIN</text><text x="20" y="21" transform="rotate(-47 20 21)">MAX</text></g>
+ </g>
+ <g id="face"><circle cy="1.2" r="13.2" fill="#18191c" stroke="#545559" stroke-width=".7"/><circle cy="-.6" r="11.7" fill="url(#key)" stroke="#93959a" stroke-width=".65"/><path d="M-7-8Q-2-12 5-9" fill="none" stroke="#c3c4c7" stroke-width=".6"/></g>
+ <g id="extra"><circle cy="1" r="12.4" fill="#141518" stroke="#4d4e53"/><circle r="10.7" fill="url(#rubber)" stroke="#424348"/></g>
+</defs>
+<use href="#shoulder"/><use href="#shoulder" transform="translate(520) scale(-1 1)"/>
+<use href="#body" transform="translate(0 3)" fill="#17181c" stroke="#626369" stroke-width="1"/>
+<use href="#body" fill="url(#shell)" stroke="url(#edge)" stroke-width="1.7"/><use href="#body" fill="url(#grain)"/>
+<path d="M183 19H336L267 80Q260 86 253 80Z" fill="#16171a" stroke="#545358"/>
+<path d="M185 20H335L264 76Q260 80 256 76Z" fill="url(#v)"/>
+<path d="M187 23L255 79Q260 83 265 79L333 23" fill="none" stroke="#16171b" stroke-width="5"/>
+<path d="M190 25L256 78Q260 81.5 264 78L330 25" fill="none" stroke="url(#rgb)" stroke-width="2"/>
+<path d="M243 38l15 6 2 6-7-6 7 15-1 5zm18 9 5-5 12-4-12 15 4-9-6 5-4 11z" fill="#cccdcc"/>
+<g fill="#27282c" stroke="#15161a" stroke-width="1.1"><rect x="201" y="58" width="29" height="11" rx="5" transform="rotate(40 215 64)"/><rect x="290" y="58" width="29" height="11" rx="5" transform="rotate(-40 305 64)"/></g>
+<g font-family="sans-serif" font-size="4.5" font-weight="bold" fill="#87888b" text-anchor="middle"><text x="215" y="65" transform="rotate(40 215 64)">SELECT</text><text x="305" y="65" transform="rotate(-40 305 64)">START</text></g>
+<path d="M151 196l96-79q12-11 22-3l101 83-104-73q-7-5-13 0z" fill="url(#chrome)" opacity=".77"/>
+<use href="#stick" transform="translate(159 92)"/><use href="#stick" transform="translate(309 154)"/>
+<g transform="translate(209 154)"><circle cy="1" r="39" fill="#17181b" stroke="#55565a"/><circle r="36.5" fill="#292a2e"/>
+<path d="M-12-34Q0-38 12-34L11-13 33-12Q37 0 33 12L11 11 12 33Q0 38-12 34L-11 12-33 12Q-38 0-34-12L-11-12Z" fill="#35363a" stroke="#1d1e21"/>
+<path d="M-12-34Q-28-29-34-12l23-1z" fill="#4c4d52"/><path d="M12-34q17 6 22 22l-22-1z" fill="#404146"/><path d="M34 12q-5 16-22 22l-1-22z" fill="#222328"/><path d="M-34 12q5 15 22 22l1-22z" fill="#44454a"/></g>
+<g font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#26292e">
+<g transform="translate(360 63)"><use href="#face"/><text y="3" fill="#303238">Y</text></g>
+<g transform="translate(333 90)"><use href="#face"/><text y="3" fill="#303238">X</text></g>
+<g transform="translate(386 90)"><use href="#face"/><text y="3" fill="#303238">B</text></g>
+<g transform="translate(360 116)"><use href="#face"/><text y="3" fill="#303238">A</text></g>
+<g transform="translate(394 175)"><use href="#extra"/><text y="3" fill="#96979a">C</text></g>
+<g transform="translate(419 154)"><use href="#extra"/><text y="3" fill="#96979a">Z</text></g>
+</g><g fill="#101215" stroke="#515256" stroke-width=".6"><rect x="256" y="156" width="8" height="2.5" rx="1.2"/><rect x="256" y="164" width="8" height="2.5" rx="1.2"/>
+ <rect x="236" y="187" width="22" height="8" rx="4"/><rect x="261" y="187" width="22" height="8" rx="4"/></g>
+ <g fill="none" stroke="#84858a" stroke-width=".85"><circle cx="247" cy="191" r="2"/><path d="m269 192 3-3 3 3h-6z"/></g>
+ <text x="370" y="218" transform="rotate(44 370 218)" fill="#828488" font-family="sans-serif" font-size="6.5" font-weight="bold" letter-spacing="1">VADER 4</text>
+ <g transform="translate(392 238) rotate(44)"><rect width="13" height="6" rx=".7" fill="none" stroke="#73767a" stroke-width=".6"/><text x="1.8" y="4.6" fill="#8c8e91" font-size="4.3" font-family="sans-serif">PRO</text></g></svg>
