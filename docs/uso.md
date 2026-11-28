@@ -43,7 +43,7 @@ Use o AppImage com sua conta de usuário. Quando a janela informar acesso USB ne
 
     SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="028e", ATTR{product}=="Flydigi VADER4", TAG+="uaccess"
 
-A entrada ao vivo também precisa de leitura no dispositivo de entrada do controle em `/dev/input/`. Em sistemas sem FUSE, abra com `./Padloom-0.12.14-x86_64.AppImage --appimage-extract-and-run`. Para consultar o firmware pelo terminal, acrescente `--cli`.
+A entrada ao vivo também precisa de leitura no dispositivo de entrada do controle em `/dev/input/`. Em sistemas sem FUSE, abra com `./Padloom-0.12.15-x86_64.AppImage --appimage-extract-and-run`. Para consultar o firmware pelo terminal, acrescente `--cli`.
 
 ## Revisar e recuperar alterações
 

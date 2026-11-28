@@ -2,7 +2,7 @@
 
 Configurador desktop para o **Flydigi Vader 4 Pro no Linux**. Conecte o controle por cabo, veja o que cada botão faz e edite o perfil em uma interface ilustrada. O Padloom identifica os quatro slots e indica qual está em uso.
 
-**[Baixar o AppImage 0.12.14 para Linux x86_64](https://github.com/Code800x/Padloom/releases/download/v0.12.14/Padloom-0.12.14-x86_64.AppImage)** · [Todas as versões](https://github.com/Code800x/Padloom/releases)
+**[Baixar o AppImage 0.12.15 para Linux x86_64](https://github.com/Code800x/Padloom/releases/download/v0.12.15/Padloom-0.12.15-x86_64.AppImage)** · [Todas as versões](https://github.com/Code800x/Padloom/releases)
 
 ![Editor de mapeamento com M1 selecionado no verso do Vader 4 Pro e prévia da atribuição a A](docs/imagens/mapeamento.png)
 
@@ -20,11 +20,11 @@ Configurador desktop para o **Flydigi Vader 4 Pro no Linux**. Conecte o controle
 Baixe o AppImage pelo link acima. Na pasta do download, dê permissão de execução e abra o programa com sua conta de usuário.
 
 ```sh
-chmod +x Padloom-0.12.14-x86_64.AppImage
-./Padloom-0.12.14-x86_64.AppImage
+chmod +x Padloom-0.12.15-x86_64.AppImage
+./Padloom-0.12.15-x86_64.AppImage
 ```
 
-Para conferir a integridade, baixe também o arquivo [SHA256SUMS.txt](https://github.com/Code800x/Padloom/releases/download/v0.12.14/SHA256SUMS.txt) na mesma pasta e execute `sha256sum -c SHA256SUMS.txt`. Se o sistema não tiver FUSE, use `./Padloom-0.12.14-x86_64.AppImage --appimage-extract-and-run`.
+Para conferir a integridade, baixe também o arquivo [SHA256SUMS.txt](https://github.com/Code800x/Padloom/releases/download/v0.12.15/SHA256SUMS.txt) na mesma pasta e execute `sha256sum -c SHA256SUMS.txt`. Se o sistema não tiver FUSE, use `./Padloom-0.12.15-x86_64.AppImage --appimage-extract-and-run`.
 
 Em **Perfis**, selecione o slot e clique em um botão do desenho para consultar sua atribuição. O [tutorial de uso](docs/uso.md) acompanha um exemplo completo de **M1 → A**, da cópia de segurança ao teste depois de reconectar. Para resolver acesso USB negado, consulte [Acesso no Linux](docs/uso.md#acesso-no-linux).
 
@@ -40,9 +40,9 @@ Em **Perfis**, selecione o slot e clique em um botão do desenho para consultar 
 O AppImage inclui o utilitário `vader4`. Conecte o controle antes das consultas. Para exportar, escolha um nome de arquivo novo.
 
 ```sh
-./Padloom-0.12.14-x86_64.AppImage --cli
-./Padloom-0.12.14-x86_64.AppImage --cli resumo
-./Padloom-0.12.14-x86_64.AppImage --cli exportar meu-perfil.bin
+./Padloom-0.12.15-x86_64.AppImage --cli
+./Padloom-0.12.15-x86_64.AppImage --cli resumo
+./Padloom-0.12.15-x86_64.AppImage --cli exportar meu-perfil.bin
 ```
 
 ## Tecnologias e documentação

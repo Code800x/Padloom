@@ -21,7 +21,7 @@ Ao abrir o aplicativo, o controlador consulta os slots e envia seus nomes e atri
 ```sh
 git clone https://github.com/Code800x/Padloom.git
 cd Padloom
-git switch --detach v0.12.14  # para reproduzir a versão publicada
+git switch --detach v0.12.15  # para reproduzir a versão publicada
 ```
 
 ## Gerar o AppImage
