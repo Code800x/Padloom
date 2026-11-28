@@ -96,6 +96,21 @@ int main(int argc,char **argv) {
     check("backupHistory.matches.length===0");
     eval("chosenSlot=2"); check("backupHistory.matches.length===1 && !backupHistory.canReview");
     eval("chosenSlot=1");
+    eval(R"JS(historyItems=Array.from({length:5}, (_, index)=>({
+        slot:index===0 ? 1 : 2, lighting:index!==0,
+        modified:"25/11/2026 10:00:00", label:"Cópia "+index, path:"/mock/backup-"+index
+    })))JS");
+    check("backupHistory.matches.length===1 && !backupHistory.typeVisible");
+    eval("backupHistory.setScope(1); backupHistory.pageIndex=1");
+    check("backupHistory.matches.length===5 && backupHistory.typeVisible && backupHistory.pages===2");
+    eval("backupHistory.setType(2)");
+    check("backupHistory.matches.length===4 && backupHistory.matches.every(entry=>entry.lighting) && backupHistory.pageIndex===0");
+    eval("backupHistory.pageIndex=1; backupHistory.setScope(0)");
+    check("backupHistory.matches.length===0 && backupHistory.pageIndex===0 && backupHistory.emptyState.action==='type'");
+    eval("backupHistory.applyEmptyAction()");
+    check("backupHistory.matches.length===1 && !backupHistory.matches[0].lighting");
+    eval("historyItems=controller.backupHistory()");
+    check("backupHistory.matches.length===0 && backupHistory.emptyState.action==='scope'");
     eval("previewFile(backupPath,false)");
     check("confirmImport.visible && backupSummary.identical && backupSummary.fileName==='Perfil de torneio.bin'");
     eval("confirmImport.reject()");
@@ -127,7 +142,23 @@ int main(int argc,char **argv) {
     check("filesToggle.checked && profileMap.activeSlot");
     eval("filesToggle.toggle(); chosenSlot=2; controller.inspectSlot(2)");
     check("!filesToggle.checked && !profileMap.activeSlot && profileMap.canEdit && controller.slot===1");
-    eval("chosenSlot=1; controller.inspectSlot(1); profileMap.editRequested(0)");
+    check("activateProfile.visible && activateProfile.enabled && activateProfile.text==='Ativar slot 2'");
+    auto activateSelectedSlot = [&] {
+        eval("activateProfile.forceActiveFocus()");
+        check("activateProfile.activeFocus");
+        QKeyEvent press(QEvent::KeyPress,Qt::Key_Space,Qt::NoModifier);
+        QKeyEvent release(QEvent::KeyRelease,Qt::Key_Space,Qt::NoModifier);
+        QCoreApplication::sendEvent(root,&press);
+        QCoreApplication::sendEvent(root,&release);
+        settle();
+    };
+    activateSelectedSlot();
+    check("page===0 && controller.slot===2 && chosenSlot===2 && profileMap.activeSlot && !activateProfile.visible");
+    if(writes || active!=1) return 19;
+    eval("chosenSlot=1; controller.inspectSlot(1)");
+    activateSelectedSlot();
+    check("page===0 && controller.slot===1 && profileMap.activeSlot");
+    eval("profileMap.editRequested(0)");
     check("page===1 && source.currentIndex===0");
 
     auto theme=root->findChild<QQuickItem*>("themeSelector");
@@ -203,12 +234,31 @@ int main(int argc,char **argv) {
     auto liveText=[&](const char *label) {
         return eval(QString("(function find(node){return node.visible && (node.text==='%1' || Array.from(node.children).some(find))})(livePanel)").arg(label)).toBool();
     };
-    if(!liveText("50%") || !liveText("100%") || liveText("LX")) return 15;
+    eval("livePanel.pressedKeys=[]; livePanel.lastKey=-1");
+    if(!liveText("Leitura ativa") || !liveText("Ainda sem saída") || !liveText("Nenhum") ||
+       !liveText("50%") || !liveText("100%") || liveText("LX")) return 15;
+    eval("livePanel.pressedKeys=[4,5]; livePanel.lastKey=5; livePanel.duration=120");
+    check("livePanel.lastOutput.startsWith(controller.buttons[5]) && livePanel.lastOutput.endsWith('120 ms')");
+    if(!liveText("2 ativos") || !liveText("A") || !liveText("B")) return 22;
     eval("(function toggle(node){ if(node.text==='Mostrar valores brutos do Linux'){node.checked=true;return true}return Array.from(node.children).some(toggle)})(livePanel)");
     if(!liveText("LX") || !liveText("128")) return 16;
-    eval("livePanel.axes=[]");
+    auto *triggerGrid=root->findChild<QQuickItem*>("liveTriggerGrid");
+    auto *rawGrid=root->findChild<QQuickItem*>("liveRawGrid");
+    if(!triggerGrid || !rawGrid) return 23;
+    const auto originalWidth=root->property("width");
+    for(int width:{1100,690}) {
+        root->setProperty("width",width);
+        app.processEvents();
+        qobject_cast<QQuickWindow*>(root)->grabWindow();
+        const bool narrow=width==690;
+        if(triggerGrid->property("columns").toInt()!=(narrow ? 1 : 2) ||
+           rawGrid->property("columns").toInt()!=(narrow ? 2 : 3)) return 24;
+    }
+    root->setProperty("width",originalWidth);
+    eval("livePanel.axes=[]; livePanel.status='Aguardando reconexão…'");
     check("!livePanel.connected");
-    if(liveText("LX") || liveText("100%")) return 17;
+    if(!liveText("Sem entrada ao vivo") || !liveText("Aguardando reconexão…") ||
+       liveText("Leitura ativa") || liveText("LX") || liveText("100%")) return 17;
     eval("page=0; profileMap.selected=4; profileMap.selectFirst()");check("profileMap.selected===4");
     eval("controller.readProfile(); close()");check("waitingClose.visible || !controller.busy");settle();
     for(bool dark:{true,false}) for(int width:{1860,1100,690}) {
@@ -217,6 +267,44 @@ int main(int argc,char **argv) {
         eval("page=0");
         app.processEvents();
         qobject_cast<QQuickWindow*>(root)->grabWindow();
+        if(eval("profileGrid.columns").toInt()!=(width==690 ? 2 : 4)) return 20;
+        if(width==690) {
+            // Keep the minimum height while expanding the labeled menu enough to overflow.
+            root->setProperty("width",850);
+            app.processEvents();
+            qobject_cast<QQuickWindow*>(root)->grabWindow();
+            auto pressNavKey = [&](int key) {
+                QKeyEvent press(QEvent::KeyPress,key,Qt::NoModifier);
+                QCoreApplication::sendEvent(root,&press);
+                app.processEvents();
+            };
+            eval("navigationItems.itemAt(0).button.forceActiveFocus()");
+            pressNavKey(Qt::Key_End);
+            check("page===0 && activeFocusItem===navigationItems.itemAt(9).button");
+            check("navigationScroll.contentItem.contentY>0");
+            const char *focusedNavIsVisible = R"JS((function() {
+                const view = navigationScroll.contentItem;
+                const button = activeFocusItem;
+                const top = button.mapToItem(view, 0, 0).y;
+                return top>=-1 && top+button.height<=view.height+1;
+            })())JS";
+            check(focusedNavIsVisible);
+            pressNavKey(Qt::Key_Up);
+            check("page===0 && activeFocusItem===navigationItems.itemAt(8).button");
+            pressNavKey(Qt::Key_Return);
+            check("page===8 && activeFocusItem===navigationItems.itemAt(8).button");
+            pressNavKey(Qt::Key_Home);
+            check("page===8 && activeFocusItem===navigationItems.itemAt(0).button");
+            check(focusedNavIsVisible);
+            pressNavKey(Qt::Key_Down);
+            check("activeFocusItem===navigationItems.itemAt(1).button");
+            pressNavKey(Qt::Key_Home);
+            pressNavKey(Qt::Key_Return);
+            check("page===0");
+            root->setProperty("width",width);
+            app.processEvents();
+            qobject_cast<QQuickWindow*>(root)->grabWindow();
+        }
         // Every visible text line, including the active badge, must fit inside the card padding.
         check(R"JS((function() {
             function fits(node,tile) {

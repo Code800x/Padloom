@@ -10,30 +10,90 @@ ColumnLayout {
     required property bool canReview
     signal reviewRequested(string path, bool lighting)
     property int pageIndex: 0
+    // 0 todas, 1 perfis, 2 iluminação
+    property int typeFilter: 0
     readonly property int pageSize: 3
-    readonly property var matches: scope.currentIndex===0 ? entries.filter(entry=>entry.slot===slot) : entries
+    readonly property var scoped: entries.filter(entry => scope.currentIndex===0 ? entry.slot===slot : true)
+    readonly property bool hasProfiles: scoped.some(entry => !entry.lighting)
+    readonly property bool hasLighting: scoped.some(entry => entry.lighting)
+    readonly property bool typeVisible: hasProfiles && hasLighting
+    readonly property var matches: scoped.filter(entry => history.keeps(entry))
     readonly property int pages: Math.ceil(matches.length/pageSize)
+    readonly property var emptyState: {
+        if (!entries.length)
+            return { text: qsTr("Ao salvar um perfil ou a iluminação, o Padloom guarda aqui uma cópia do estado anterior."), actionText: "", action: "" }
+        const typeName = typeFilter===1 ? qsTr("perfil") : qsTr("iluminação")
+        const otherInScope = typeFilter>0 && scoped.some(entry => !history.keeps(entry))
+        const outsideSlot = entries.some(entry => entry.slot!==slot && history.keeps(entry))
+        const text = typeFilter>0 ? qsTr("Nenhuma cópia de %1 com estes filtros.").arg(typeName)
+            : qsTr("Nenhuma cópia deste slot.")
+        if (otherInScope)
+            return { text: text, actionText: qsTr("Ver todos os tipos"), action: "type" }
+        if (scope.currentIndex===0 && outsideSlot)
+            return { text: text, actionText: qsTr("Ver todos os slots"), action: "scope" }
+        return { text: text, actionText: "", action: "" }
+    }
+    readonly property string countText: matches.length===scoped.length
+        ? (matches.length===1 ? qsTr("1 cópia") : qsTr("%1 cópias").arg(matches.length))
+        : qsTr("%1 de %2 cópias").arg(matches.length).arg(scoped.length)
     onMatchesChanged: pageIndex=Math.min(pageIndex,Math.max(0,Math.ceil(matches.length/pageSize)-1))
-    onSlotChanged: pageIndex=0
+    onSlotChanged: setScope(scope.currentIndex)
     Layout.fillWidth: true
     spacing: 6
 
+    function keeps(entry) {
+        return typeFilter===0 || (typeFilter===1 ? !entry.lighting : !!entry.lighting)
+    }
+    function setType(index) {
+        kind.currentIndex=index
+        typeFilter=index
+        pageIndex=0
+    }
+    function setScope(index) {
+        scope.currentIndex=index
+        pageIndex=0
+    }
+    function applyEmptyAction() {
+        if (emptyState.action==="type") setType(0)
+        else if (emptyState.action==="scope") setScope(1)
+    }
+
     RowLayout {
         Layout.fillWidth: true
+        spacing: 6
         StudioSegments {
             id: scope
             options: [qsTr("Slot %1").arg(history.slot),qsTr("Todos os slots")]
-            onActivated: index=>{ currentIndex=index; history.pageIndex=0 }
+            onActivated: index=>history.setScope(index)
             Accessible.name: qsTr("Filtrar cópias por origem")
+            Accessible.description: qsTr("Slot atual ou todos os slots")
         }
         Item { Layout.fillWidth: true }
-        Label { text: history.matches.length===1 ? qsTr("1 cópia") : qsTr("%1 cópias").arg(history.matches.length); color: Theme.secondary }
+        Label { text: history.countText; color: Theme.secondary }
     }
-    Label {
+    StudioSegments {
+        id: kind
+        // Com um só tipo no escopo, o filtro só aparece se o usuário já o escolheu.
+        visible: history.typeVisible || history.typeFilter!==0
+        options: [qsTr("Tudo"),qsTr("Perfis"),qsTr("Iluminação")]
+        onActivated: index=>history.setType(index)
+        Accessible.name: qsTr("Filtrar cópias por tipo")
+        Accessible.description: qsTr("Todas as cópias, somente perfis ou somente iluminação")
+    }
+    ColumnLayout {
         visible: history.matches.length===0
-        Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondary
-        text: history.entries.length ? qsTr("Nenhuma cópia deste slot. Consulte os demais em Todos os slots.")
-            : qsTr("Ao salvar um perfil ou a iluminação, o Padloom guarda aqui uma cópia do estado anterior.")
+        Layout.fillWidth: true
+        spacing: 6
+        Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondary
+            text: history.emptyState.text
+        }
+        StudioButton {
+            visible: history.emptyState.actionText.length>0
+            text: history.emptyState.actionText
+            Accessible.name: text
+            onClicked: history.applyEmptyAction()
+        }
     }
     Repeater {
         model: history.matches.slice(history.pageIndex*history.pageSize,(history.pageIndex+1)*history.pageSize)
@@ -64,8 +124,19 @@ ColumnLayout {
     }
     RowLayout {
         visible: history.pages>1; Layout.alignment: Qt.AlignRight
-        StudioButton { text: qsTr("Anterior"); enabled: history.pageIndex>0; onClicked: --history.pageIndex }
-        Label { text: qsTr("%1 de %2").arg(history.pageIndex+1).arg(history.pages); color: Theme.secondary }
-        StudioButton { text: qsTr("Próxima"); enabled: history.pageIndex+1<history.pages; onClicked: ++history.pageIndex }
+        StudioButton {
+            text: qsTr("Anterior")
+            Accessible.name: qsTr("Página anterior, página %1").arg(history.pageIndex)
+            enabled: history.pageIndex>0; onClicked: --history.pageIndex
+        }
+        Label {
+            text: qsTr("%1 de %2").arg(history.pageIndex+1).arg(history.pages); color: Theme.secondary
+            Accessible.name: qsTr("Página %1 de %2").arg(history.pageIndex+1).arg(history.pages)
+        }
+        StudioButton {
+            text: qsTr("Próxima")
+            Accessible.name: qsTr("Próxima página, página %1").arg(history.pageIndex+2)
+            enabled: history.pageIndex+1<history.pages; onClicked: ++history.pageIndex
+        }
     }
 }

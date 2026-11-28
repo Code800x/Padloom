@@ -384,15 +384,27 @@ ApplicationWindow {
                     Label { visible: !window.compact; text: "Padloom"; color: Theme.text; font.pixelSize: 23; font.weight: Font.DemiBold }
                 }
                 ScrollView {
+                    id: navigationScroll
                     Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                     contentWidth: availableWidth
+                    function reveal(button) {
+                        const view = contentItem
+                        const top = button.mapToItem(view.contentItem, 0, 0).y
+                        const bottom = top + button.height
+                        if (top < view.contentY)
+                            view.contentY = top
+                        else if (bottom > view.contentY + view.height)
+                            view.contentY = bottom - view.height
+                    }
                     Column {
                         width: parent.width
                         Repeater {
+                            id: navigationItems
                             model: window.pages
                             Column {
                                 required property int index
                                 required property string modelData
+                                property alias button: nav
                                 width: parent.width
                                 Item {
                                     visible: index===0 || index===8
@@ -409,7 +421,25 @@ ApplicationWindow {
                                     width: parent.width; height: 38
                                     text: modelData; hoverEnabled: true
                                     Accessible.name: text
+                                    Accessible.checkable: true
+                                    Accessible.checked: window.page===index
                                     onClicked: window.page=index
+                                    onActiveFocusChanged: if (activeFocus) navigationScroll.reveal(nav)
+                                    Keys.onPressed: event => {
+                                        let next = index
+                                        switch (event.key) {
+                                        case Qt.Key_Up: next = Math.max(0, index-1); break
+                                        case Qt.Key_Down: next = Math.min(navigationItems.count-1, index+1); break
+                                        case Qt.Key_Home: next = 0; break
+                                        case Qt.Key_End: next = navigationItems.count-1; break
+                                        case Qt.Key_Return:
+                                        case Qt.Key_Enter: window.page=index; break
+                                        default: return
+                                        }
+                                        if (next!==index)
+                                            navigationItems.itemAt(next).button.forceActiveFocus(Qt.TabFocusReason)
+                                        event.accepted = true
+                                    }
                                     ToolTip.visible: window.compact && (hovered || visualFocus)
                                     ToolTip.text: text
                                     background: Rectangle {
@@ -423,7 +453,7 @@ ApplicationWindow {
                                         }
                                     }
                                     contentItem: Row {
-                                        leftPadding: window.compact ? 15 : 10
+                                        leftPadding: window.compact ? (nav.width-20)/2 : 10
                                         spacing: 11
                                         Image { anchors.verticalCenter: parent.verticalCenter; source: (Theme.dark ? "art/" : "art/light/")+window.icons[index]+".png"; width: 20; height: 20; mipmap: true }
                                         Label { visible: !window.compact; anchors.verticalCenter: parent.verticalCenter; text: nav.text; color: window.page===index ? Theme.text : Theme.secondary; font.weight: window.page===index ? Font.DemiBold : Font.Normal }
@@ -482,7 +512,7 @@ ApplicationWindow {
                     spacing: 14
                     Label { Layout.leftMargin: parent.margin; Layout.topMargin: window.compact ? 7 : 14; text: window.pages[window.page]; font.pixelSize: window.compact ? 27 : 32; font.letterSpacing: -0.6; font.weight: Font.DemiBold }
                     ControllerView {
-                        visible: (!window.compact || window.page===1) && (!controller.slot || ![0,2,3,6,7].includes(window.page))
+                        visible: window.page!==0 && (!window.compact || window.page===1) && (!controller.slot || ![2,3,6,7].includes(window.page))
                         Layout.leftMargin: parent.margin; Layout.rightMargin: parent.margin; Layout.fillWidth: true
                         Layout.preferredHeight: window.compact ? 155 : 183
                         page: window.page; selected: source.currentIndex
@@ -506,13 +536,21 @@ ApplicationWindow {
                             Rectangle { visible: window.page!==0; Layout.fillWidth: true; implicitHeight: 1; color: Theme.faint }
                             Label {
                                 visible: !controller.editable && window.page!==8
-                                text: controller.stale ? qsTr("Consulte o perfil para voltar a editar.") : controller.slot ? qsTr("Edição disponível no modelo 85, firmware 6.9.3.0.") : qsTr("Conecte o Vader 4 Pro por cabo e consulte o perfil para acessar os ajustes.")
+                                text: controller.stale ? qsTr("Consulte o perfil para voltar a editar.")
+                                    : controller.slot ? qsTr("Edição disponível no modelo 85, firmware 6.9.3.0.")
+                                    : controller.busy ? qsTr("Lendo os perfis do controle…")
+                                    : qsTr("Conecte o Vader 4 Pro por cabo em modo XInput e selecione Tentar novamente.")
                                 wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                     ColumnLayout {
                         spacing: 10; Layout.fillWidth: true; visible: page===0; enabled: !controller.busy
                         GridLayout {
-                            Layout.fillWidth: true; columns: 4; columnSpacing: 8
+                            id: profileGrid
+                            visible: controller.slot>0
+                            Layout.fillWidth: true
+                            columns: width<560 ? 2 : 4
+                            columnSpacing: 8
+                            rowSpacing: 8
                             Repeater {
                                 id: slotCards
                                 model: controller.slotNames
@@ -528,6 +566,9 @@ ApplicationWindow {
                                     readonly property bool inUse: controller.slot===index+1 && !controller.stale
                                     Accessible.name: modelData+(inUse ? qsTr(", em uso") : "")
                                     Accessible.checked: chosenSlot===index+1
+                                    ToolTip.delay: 550
+                                    ToolTip.visible: profileTitle.truncated && (hovered || visualFocus)
+                                    ToolTip.text: modelData
                                     onClicked: { window.chosenSlot=index+1; controller.inspectSlot(index+1) }
                                     background: Rectangle {
                                         radius: Theme.controlRadius
@@ -560,6 +601,7 @@ ApplicationWindow {
                                                 }
                                             }
                                             Label {
+                                                id: profileTitle
                                                 width: parent.width; elide: Text.ElideRight
                                                 text: slotTile.modelData.split(" · ").slice(1).join(" · ") || "—"
                                                 textFormat: Text.PlainText
@@ -568,6 +610,24 @@ ApplicationWindow {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        RowLayout {
+                            visible: controller.slot>0 && chosenSlot===controller.viewedSlot && chosenSlot!==controller.slot
+                            Layout.fillWidth: true
+                            spacing: 12
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Theme.secondary
+                                text: qsTr("Você está consultando o slot %1. O slot %2 continua em uso.").arg(chosenSlot).arg(controller.slot)
+                            }
+                            StudioButton {
+                                id: activateProfile
+                                text: qsTr("Ativar slot %1").arg(chosenSlot)
+                                primary: true
+                                enabled: controller.editable && !controller.busy
+                                onClicked: controller.switchSlot(chosenSlot)
                             }
                         }
                         Rectangle {
@@ -591,7 +651,9 @@ ApplicationWindow {
                             }
                         }
                         RowLayout {
+                            visible: controller.slot>0 && chosenSlot===controller.slot
                             StudioField { id: titleField; enabled: controller.editable && chosenSlot===controller.slot; onTextEdited: { const base=window.profileName(); Drafts.put(Drafts.key("name",0),base,text.trim() || base,qsTr("Nome do perfil")) }
+                                Accessible.name: qsTr("Novo nome do perfil em uso")
                                 placeholderText: qsTr("Novo nome do perfil"); maximumLength: 10; Layout.fillWidth: true }
                             StudioButton { text: qsTr("Renomear"); enabled: chosenSlot===controller.slot && controller.editable && titleField.text.trim().length>0; onClicked: controller.renameProfile(titleField.text.trim()) }
                         }
