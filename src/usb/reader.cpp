@@ -143,22 +143,44 @@ static int subcommand(libusb_device_handle *h, Packet packet, Byte (&reply)[64],
     return 0;
 }
 
+static int checkActiveSlot(libusb_device_handle *h, Byte slot) {
+    Byte reply[64]{};
+    int rc=request(h,0x20,0);
+    if (!rc) rc=receive(h,0x20,reply,Clock::now()+2s);
+    return rc ? rc : reply[16]==slot ? 0 : LIBUSB_ERROR_BUSY;
+}
+
+static int prepareSlot(libusb_device_handle *h, const Reading &current, const ProfileBytes &observed) {
+    const Byte slot=current.header[3]-1;
+    Byte reply[64]{};
+    int rc=subcommand(h,{0xa5,0x50,0x02,slot},reply,20,2s);
+    if (rc) return rc;
+    if (reply[17]!=observed[versionOffset] || reply[18]!=observed[versionOffset+1])
+        return LIBUSB_ERROR_BUSY;
+    // Firmware 6.9.3.3 may report zero here even when a different slot is active.
+    if (current.header[2]==0x33) return checkActiveSlot(h,slot);
+    return reply[19]==slot ? 0 : LIBUSB_ERROR_BUSY;
+}
+
+static void waitForFlash(const Reading &current) {
+    // On 6.9.3.3 the save acknowledgement arrives before the write completes.
+    // Reloading the active slot immediately can bring back the previous profile.
+    if (current.header[2]==0x33) std::this_thread::sleep_for(8500ms);
+}
+
 static int saveMapping(libusb_device_handle *h, const Reading &current, const ProfileBytes &observed,
                   const ProfileBytes &target, Reading &active) {
     const Byte slot = current.header[3]-1;
     const auto run = profilePackets(slot, observed, target);
     Byte reply[64]{};
-    int rc = subcommand(h, {0xa5, 0x50, 0x02, slot}, reply, 20, 2s);
+    int rc = prepareSlot(h,current,observed);
     if (rc) return rc;
-    if (reply[19] != slot || reply[17] != observed[versionOffset] || reply[18] != observed[versionOffset+1]) {
-        std::fputs("Identificador do slot diverge da versão lida no perfil.\n", stderr);
-        return LIBUSB_ERROR_IO;
-    }
     if (run.count) {
         rc = writeMapping(h, run);
         if (rc) return rc;
     }
     if (observed != target) {
+        if (current.header[2]==0x33 && (rc=checkActiveSlot(h,slot))) return rc;
         rc = subcommand(h, {0xa5, 0x50, 0x03, target[versionOffset], target[versionOffset+1]}, reply, 18, 10s);
         if (rc) return rc;
         if (reply[17] != 1) {
@@ -166,6 +188,7 @@ static int saveMapping(libusb_device_handle *h, const Reading &current, const Pr
             return LIBUSB_ERROR_IO;
         }
         std::fputs("Salvamento do perfil reconhecido pelo controle.\n", stderr);
+        waitForFlash(current);
     }
     Reading persisted;
     rc = inspect(h, Query::profile, persisted);
@@ -227,9 +250,8 @@ int saveLights(const Reading &profile, const Lights &original, const Lights &edi
         if (actual==edited) { verified=profile; return 0; }
         Byte report[64]{};
         auto bytes=profile.profile.encode();
-        rc=subcommand(h,{0xa5,0x50,2,slot},report,20,2s);
-        if (rc || report[19]!=slot || report[17]!=bytes[225] || report[18]!=bytes[226])
-            return rc ? rc : LIBUSB_ERROR_BUSY;
+        rc=prepareSlot(h,profile,bytes);
+        if (rc) return rc;
         // In classic XInput a config write must precede the LED write.
         auto sendBlock=[&](Packet start, Byte code, std::span<const Byte> block) -> int {
             int status=sendPacket(h,start);
@@ -250,8 +272,10 @@ int saveLights(const Reading &profile, const Lights &original, const Lights &edi
         if (rc) return rc;
         auto next=static_cast<std::uint16_t>((bytes[225]<<8 | bytes[226])+1);
         bytes[225]=next>>8; bytes[226]=static_cast<Byte>(next);
+        if (profile.header[2]==0x33 && (rc=checkActiveSlot(h,slot))) return rc;
         rc=subcommand(h,{0xa5,0x50,3,bytes[225],bytes[226]},report,18,10s);
         if (rc || report[17]!=1) return rc ? rc : LIBUSB_ERROR_IO;
+        waitForFlash(profile);
         rc=subcommand(h,{0xa5,0x50,5,slot},report,17,2s);
         if (!rc) rc=inspect(h,Query::profile,verified);
         if (rc) return rc;

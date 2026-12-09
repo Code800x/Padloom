@@ -13,8 +13,9 @@ struct Reading {
 
 inline constexpr std::array<Byte, 4> editableDevice{85, 0x69, 0x30, 1};
 inline bool supportedProfile(const Reading &r) {
-    return r.header[0] == 85 && r.header[1] == 0x69 && r.header[2] == 0x30 &&
-           r.header[3] >= 1 && r.header[3] <= 4;
+    return r.header[0] == editableDevice[0] && r.header[1] == editableDevice[1]
+        && (r.header[2] == 0x30 || r.header[2] == 0x33)
+        && r.header[3] >= 1 && r.header[3] <= 4;
 }
 int applyProfile(const Reading &original, ProfileBytes edited, Reading &verified, bool restoreVersion = false);
 using Lights = std::array<Byte,500>;

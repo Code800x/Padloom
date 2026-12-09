@@ -10,6 +10,8 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 12
     signal restoreRequested()
+    signal refreshRequested()
+    property bool reading: false
     property int mode: 0
     property int intensity: 0
     property int cycle: 0
@@ -17,7 +19,7 @@ ColumnLayout {
     property int chosen: 0
     readonly property var names: [qsTr("Manter efeito e cores"),qsTr("Fluxo"),qsTr("Respiração"),qsTr("Gradiente"),qsTr("Por acionamento"),qsTr("Cor fixa"),qsTr("Desligado")]
     readonly property var current: controller.lightSettings
-    readonly property bool loaded: current.length===3
+    readonly property bool loaded: controller.editable && current.length===3
     readonly property bool paletteMode: mode>=2 && mode<=5
     readonly property var paletteColors: mode===5 ? colors.slice(0,1) : colors
     readonly property int previewMode: mode===0 ? (current[0] ?? 0) : mode
@@ -62,13 +64,14 @@ ColumnLayout {
         Layout.fillWidth: true
         Label {
             Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondary
-            text: editor.loaded ? qsTr("No controle · %1 · brilho %2%").arg(editor.savedEffect).arg(editor.current[1])
-                                : qsTr("Leia a iluminação para consultar o efeito deste slot.")
+            text: editor.reading ? qsTr("Consultando a iluminação do controle…")
+                                : editor.loaded ? qsTr("No controle · %1 · brilho %2%").arg(editor.savedEffect).arg(editor.current[1])
+                                : qsTr("Iluminação indisponível.")
         }
         StudioButton {
             text: editor.loaded ? qsTr("Reler do controle") : qsTr("Ler iluminação")
-            enabled: controller.editable && !controller.busy
-            onClicked: controller.loadLights()
+            enabled: !editor.reading && !controller.busy
+            onClicked: editor.refreshRequested()
         }
     }
     ControllerView {

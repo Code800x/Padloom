@@ -147,6 +147,7 @@ ColumnLayout {
         StudioButton { text: qsTr("Adicionar toque"); enabled: editor.valid && editor.steps.length+2<=editor.capacity; onClicked: editor.append(true) }
         StudioButton { text: qsTr("Adicionar evento"); enabled: editor.valid && editor.steps.length<editor.capacity; onClicked: editor.append(false) }
         Item { Layout.fillWidth: true }
+        StudioButton { text: qsTr("Gravar…"); enabled: editor.valid && editor.capacity >= 2; onClicked: capture.open() }
         StudioButton { text: qsTr("Editar texto…"); enabled: editor.valid; onClicked: {raw.text=editor.encoded; advanced.open()} }
     }
     Pane {
@@ -204,6 +205,100 @@ ColumnLayout {
         title: qsTr("Remover a macro de %1 do slot %2?").arg(trigger.currentText).arg(controller.slot)
         standardButtons: Dialog.Cancel | Dialog.Ok
         onAccepted: controller.saveMacro(trigger.currentIndex,1,"",true)
+    }
+    StudioDialog {
+        id: capture
+        objectName: "macroCaptureDialog"
+        title: qsTr("Gravar do controle")
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(440, editor.width)
+        property var recorded: []
+        property var held: []
+        property double startedAt: -1
+        property string error: ""
+        property bool accepting: true
+        property int slot: 0
+        property int key: -1
+
+        onOpened: {
+            recorded = []
+            held = []
+            startedAt = -1
+            error = ""
+            accepting = true
+            slot = controller.slot
+            key = trigger.currentIndex
+        }
+
+        function record(button, pressed, time) {
+            if (!opened || !accepting || error || (!pressed && !held.includes(button)))
+                return
+            if (startedAt < 0)
+                startedAt = time
+            const ms = Math.round((time - startedAt) / 10000) * 10
+            const nextHeld = pressed ? held.concat(button) : held.filter(k => k !== button)
+            if (ms > 655350 || recorded.length + 1 + nextHeld.length > editor.capacity) {
+                accepting = false
+                return
+            }
+            const previous = recorded[recorded.length - 1]
+            recorded = recorded.concat({ ms: Math.max(previous?.ms ?? 0, ms), key: button, down: pressed })
+            held = nextHeld
+            if (recorded.length === editor.capacity)
+                accepting = false
+        }
+
+        Connections {
+            target: axisMonitor
+            function onTransition(key, pressed, microseconds) { capture.record(key, pressed, microseconds) }
+            function onEventsLost() {
+                if (capture.opened)
+                    capture.error = qsTr("O Linux perdeu eventos do controle. Recomece a captura.")
+            }
+            function onChanged() {
+                if (capture.opened && capture.recorded.length && axisMonitor.values.length !== 6)
+                    capture.error = qsTr("O controle foi desconectado durante a captura.")
+            }
+        }
+
+        contentItem: ColumnLayout {
+            Label {
+                text: qsTr("Pressione e solte os botões no controle. O primeiro evento inicia a contagem. Ao aplicar, a captura substitui a sequência do rascunho.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: capture.error || (axisMonitor.values.length !== 6
+                    ? axisMonitor.status || qsTr("Aguardando o controle…")
+                    : qsTr("%1 / %2 eventos capturados").arg(capture.recorded.length).arg(editor.capacity))
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !capture.accepting
+                text: qsTr("A captura atingiu o limite. Revise a sequência antes de salvar.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                StudioButton { text: qsTr("Cancelar"); onClicked: capture.close() }
+                StudioButton {
+                    primary: true
+                    objectName: "applyMacroCapture"
+                    text: qsTr("Aplicar ao rascunho")
+                    enabled: !capture.error && capture.recorded.length > 0
+                        && capture.slot === controller.slot && capture.key === trigger.currentIndex
+                        && controller.editable && !controller.busy
+                    onClicked: {
+                        const last = capture.recorded[capture.recorded.length - 1].ms
+                        const releases = capture.held.map(key => ({ms: Math.min(655350, last + 10), key: key, down: false}))
+                        editor.replace(capture.recorded.concat(releases), 0)
+                        capture.close()
+                    }
+                }
+            }
+        }
     }
     StudioDialog {
         id: advanced; modal: true; anchors.centerIn: Overlay.overlay

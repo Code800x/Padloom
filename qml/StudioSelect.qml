@@ -15,6 +15,7 @@ ComboBox {
         color: control.hovered && control.enabled ? Theme.hover : Theme.field
         border.color: control.visualFocus ? Theme.focus : Theme.stroke
         border.width: control.visualFocus ? 2 : 1
+        Behavior on color { ColorAnimation { duration: Theme.quickMotion } }
     }
     contentItem: Text {
         text: control.displayText
@@ -27,6 +28,7 @@ ComboBox {
         id: arrow
         Connections { target: Theme; function onDarkChanged() { arrow.requestPaint() } }
         rotation: control.popup.visible ? 180 : 0
+        Behavior on rotation { NumberAnimation { duration: Theme.standardMotion; easing.type: Easing.OutCubic } }
         width: 12; height: 8
         x: control.width-width-12; y: (control.height-height)/2
         onPaint: {

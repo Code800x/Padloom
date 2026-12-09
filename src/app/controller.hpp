@@ -17,6 +17,13 @@
 #include <QStandardPaths>
 #include <QColor>
 #include <QRegularExpression>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QVersionNumber>
+#include <QTimer>
+#include <QProcess>
 
 using namespace padloom;
 
@@ -38,24 +45,53 @@ struct QueryResult {
 class Controller final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool stale READ stale NOTIFY changed)
+    Q_PROPERTY(QString installedFirmware READ installedFirmware NOTIFY changed)
+    Q_PROPERTY(bool usbAccessDenied READ usbAccessDenied NOTIFY changed)
+    Q_PROPERTY(bool usbSetupRunning READ usbSetupRunning NOTIFY usbSetupChanged)
+    Q_PROPERTY(QString usbSetupStatus READ usbSetupStatus NOTIFY usbSetupChanged)
     Q_PROPERTY(QStringList lightPalette READ lightPalette NOTIFY changed)
     Q_PROPERTY(QString lightSignature READ lightSignature NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(int viewedSlot READ viewedSlot NOTIFY changed)
     Q_PROPERTY(QVariantList assignments READ assignments NOTIFY changed)
+    Q_PROPERTY(QVariantList activeAssignments READ activeAssignments NOTIFY changed)
     Q_PROPERTY(int slot READ slot NOTIFY changed)
     Q_PROPERTY(QStringList slotNames READ slotNames NOTIFY changed)
     Q_PROPERTY(QVariantList hardware READ hardware NOTIFY changed)
     Q_PROPERTY(QString backupFolder READ backupFolder CONSTANT)
     Q_PROPERTY(QVariantList lightSettings READ lightSettings NOTIFY changed)
+    Q_PROPERTY(bool lightsReading READ lightsReading NOTIFY changed)
     Q_PROPERTY(int currentTarget READ currentTarget NOTIFY changed)
     Q_PROPERTY(QStringList buttons READ buttons CONSTANT)
     Q_PROPERTY(QString targetLabel READ targetLabel NOTIFY changed)
     Q_PROPERTY(bool simple READ simple NOTIFY changed)
     Q_PROPERTY(bool editable READ editable NOTIFY changed)
+    Q_PROPERTY(bool firmwareCheckBusy READ firmwareCheckBusy NOTIFY firmwareCheckChanged)
+    Q_PROPERTY(QString firmwareCheckStatus READ firmwareCheckStatus NOTIFY firmwareCheckChanged)
+    Q_PROPERTY(bool firmwareSimulationRunning READ firmwareSimulationRunning NOTIFY firmwareSimulationChanged)
+    Q_PROPERTY(int firmwareSimulationProgress READ firmwareSimulationProgress NOTIFY firmwareSimulationChanged)
+    Q_PROPERTY(QString firmwareSimulationStatus READ firmwareSimulationStatus NOTIFY firmwareSimulationChanged)
 public:
     Controller() {
+        connect(&simulationTimer,&QTimer::timeout,this,&Controller::advanceFirmwareSimulation);
+        connect(&usbSetup,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error) {
+            if (error!=QProcess::FailedToStart) return;
+            finishUsbSetup(tr("Não foi possível abrir a autenticação do sistema: %1").arg(usbSetup.errorString()));
+        });
+        connect(&usbSetup,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status) {
+            if (status==QProcess::NormalExit && code==0) {
+                retryAfterUsbSetup(tr("Regra USB aplicada. Consultando os perfis…"));
+                return;
+            }
+            if (status==QProcess::NormalExit && code==126) {
+                finishUsbSetup(tr("Autenticação cancelada."));
+                return;
+            }
+            const auto detail=QString::fromLocal8Bit(usbSetup.readAllStandardError()).trimmed();
+            finishUsbSetup(detail.isEmpty() ? tr("A instalação da regra USB falhou.")
+                : tr("A instalação da regra USB falhou: %1").arg(detail.left(420)));
+        });
         connect(&reader, &QFutureWatcher<QueryResult>::finished, this, [this] {
             const auto response = reader.result();
             if (response.error) {
@@ -76,6 +112,7 @@ public:
                 for(const auto &entry:profiles)
                     names << (entry ? profileName(entry->name) : QString{});
             }
+            lastUsbError = response.error;
             switch (response.error) {
             case 0:
                 result = describe(response.reading);
@@ -110,6 +147,19 @@ public:
             if (!response.detail.isEmpty()) result += "\n"+response.detail;
             successMessage=!response.error && (response.saved || response.hardwareWrite);
             pending = false;
+            readingLights = false;
+            if (std::exchange(usbSetupReadPending,false)) {
+                if (response.error==LIBUSB_ERROR_ACCESS)
+                    finishUsbSetup(tr("A regra está instalada. Reconecte o cabo USB e tente novamente."));
+                else if (response.error)
+                    finishUsbSetup(tr("A regra está instalada. %1").arg(result));
+                else
+                    finishUsbSetup(tr("A regra USB está instalada e o controle respondeu."));
+            }
+            if (std::exchange(firmwareIdentityPending,false)) {
+                if (response.error) finishFirmwareCheck(result);
+                else queryFirmwareCatalog(response.reading);
+            }
             if (response.hardwareWrite && response.error) emit hardwareInterrupted();
             if (!response.error && response.reading.header[3]) emit profileUpdated();
             emit changed();
@@ -120,6 +170,47 @@ public:
     }
     ~Controller() override { reader.waitForFinished(); }
     bool stale() const { return outdated; }
+    QString installedFirmware() const { return snapshot ? firmwareVersion(*snapshot) : QString{}; }
+    bool usbAccessDenied() const { return lastUsbError == LIBUSB_ERROR_ACCESS; }
+    bool usbSetupRunning() const { return usbInstalling; }
+    QString usbSetupStatus() const { return usbInstallResult; }
+    Q_INVOKABLE void grantUsbAccess() {
+        if (usbInstalling || busy()) return;
+        const QByteArray rule=QByteArrayLiteral(
+            "# Allow the active local user to access the Flydigi Vader 4 over USB.\n"
+            "SUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_device\", ATTR{idVendor}==\"045e\", ATTR{idProduct}==\"028e\", ATTR{product}==\"Flydigi VADER4\", TAG+=\"uaccess\"\n");
+        QFile installed(QStringLiteral("/etc/udev/rules.d/71-padloom-vader4.rules"));
+        if (!usbAccessDenied() && installed.open(QIODevice::ReadOnly) && installed.readAll()==rule) {
+            retryAfterUsbSetup(tr("A regra USB já está instalada. Consultando os perfis…"));
+            return;
+        }
+
+        // The privileged shell receives only a fixed rule. The file is published atomically.
+        const auto script=QStringLiteral(R"SH(
+set -eu
+target=/etc/udev/rules.d/71-padloom-vader4.rules
+temporary=$(/usr/bin/mktemp /etc/udev/rules.d/.padloom-vader4.XXXXXXXX)
+trap '/usr/bin/rm -f -- "$temporary"' EXIT
+printf '%s' "$1" > "$temporary"
+/usr/bin/chmod 0644 "$temporary"
+if [ -e "$target" ] || [ -L "$target" ]; then
+    if [ -L "$target" ] || ! /usr/bin/cmp -s -- "$temporary" "$target"; then
+        printf '%s\n' 'Já existe uma regra diferente nesse caminho. O arquivo foi preservado.' >&2
+        exit 1
+    fi
+else
+    /usr/bin/ln -T -- "$temporary" "$target"
+fi
+/usr/bin/udevadm control --reload-rules
+/usr/bin/udevadm trigger --settle --action=change --subsystem-match=usb \
+    --attr-match=idVendor=045e --attr-match=idProduct=028e '--attr-match=product=Flydigi VADER4'
+)SH");
+        usbInstalling=true;
+        usbInstallResult=tr("Aguardando autenticação do administrador…");
+        emit usbSetupChanged();
+        usbSetup.start(QStringLiteral("/usr/bin/pkexec"),
+            {QStringLiteral("/bin/sh"),QStringLiteral("-c"),script,QStringLiteral("padloom-usb"),QString::fromLatin1(rule)});
+    }
     Q_INVOKABLE void dismissSuccess() {
         if (successMessage && !pending) { successMessage=false; result.clear(); emit changed(); }
     }
@@ -132,6 +223,40 @@ public:
         QSettings("Padloom", "Padloom").setValue("appearance/dark", dark);
     }
     Q_INVOKABLE void identify() { start(false); }
+    bool firmwareCheckBusy() const { return firmwareLookupRunning; }
+    QString firmwareCheckStatus() const { return firmwareLookupResult; }
+    Q_INVOKABLE void checkFirmwareUpdate() {
+        if (busy() || firmwareLookupRunning) return;
+        firmwareIdentityPending=true;
+        firmwareLookupRunning=true;
+        firmwareLookupResult=tr("Consultando o modelo e a versão do controle…");
+        emit firmwareCheckChanged();
+        start(false);
+    }
+    bool firmwareSimulationRunning() const { return simulationTimer.isActive(); }
+    int firmwareSimulationProgress() const {
+        return simulationImage.isEmpty() ? 0 : int(100 * simulationFlash.size() / simulationImage.size());
+    }
+    QString firmwareSimulationStatus() const { return simulationStatus; }
+    Q_INVOKABLE void simulateFirmwareUpdate(bool corruptReadback) {
+        if (firmwareSimulationRunning()) return;
+        // This fixture is synthetic and never passes through the controller transport.
+        simulationImage=QByteArray(2048,'\0');
+        for (qsizetype i=0; i<simulationImage.size(); ++i)
+            simulationImage[i]=char((i * 31 + i / 256) & 255);
+        simulationFlash.clear();
+        simulationCorruptReadback=corruptReadback;
+        simulationStatus=tr("Simulação · Modelo 85 · Reinstalação da versão 6.9.3.0");
+        simulationTimer.start(60);
+        emit firmwareSimulationChanged();
+    }
+    Q_INVOKABLE void cancelFirmwareSimulation() {
+        if (!firmwareSimulationRunning()) return;
+        simulationTimer.stop();
+        simulationFlash.clear();
+        simulationStatus=tr("Simulação cancelada.");
+        emit firmwareSimulationChanged();
+    }
     Q_INVOKABLE void readProfile() { start(true); }
     QStringList buttons() const {
         // Wire order matches the classic XInput key table.
@@ -222,9 +347,15 @@ public:
     int viewedSlot() const { return viewed ? viewed->header[3] : slot(); }
 
     QVariantList assignments() const {
+        return viewed ? assignmentsFor(viewed->profile) : activeAssignments();
+    }
+    QVariantList activeAssignments() const {
+        return snapshot ? assignmentsFor(snapshot->profile) : QVariantList{};
+    }
+private:
+    QVariantList assignmentsFor(const ProfileV31 &profile) const {
         QVariantList entries;
-        if (!snapshot) return entries;
-        const auto bytes = (viewed ? viewed->profile : snapshot->profile).encode();
+        const auto bytes = profile.encode();
         const auto labels = buttons();
         const auto macros = readMacros(bytes);
         for (int i = 0; i < labels.size(); ++i) {
@@ -252,6 +383,7 @@ public:
         }
         return entries;
     }
+public:
     Q_INVOKABLE void inspectSlot(int target) {
         if (!ready() || target < 1 || target > 4) return;
         if (target == slot()) { viewed.reset(); emit changed(); return; }
@@ -341,9 +473,16 @@ public:
             QStringList changes;
             if(decoded.name!=snapshot->profile.name) changes<<tr("Nome do perfil");
             if(buttonsChanged) changes<<tr("Botões e turbo (%1)").arg(buttonsChanged);
-            for(size_t i=0;i<sections.size();++i)
-                if(memcmp(raw.constData()+sections[i].offset,original.data()+sections[i].offset,sections[i].count))
+            for(size_t i=0;i<sections.size();++i) {
+                const bool changedCircularity = i < stickCircularityOffsets.size()
+                    && Byte(raw[stickCircularityOffsets[i]]) != original[stickCircularityOffsets[i]];
+                const bool changedTriggerVibration = i == size_t(Section::vibration)
+                    && std::ranges::any_of(triggerVibrationOffsets,[&](int offset) {
+                        return Byte(raw[offset]) != original[offset];
+                    });
+                if(changedCircularity || changedTriggerVibration || memcmp(raw.constData()+sections[i].offset,original.data()+sections[i].offset,sections[i].count))
                     changes<<sectionLabels().at(i);
+            }
             if(memcmp(raw.constData()+230,original.data()+230,538)) changes<<tr("Área de macros");
             summary=tr("%1\n%2\nDiferença técnica · %3").arg(profileName(decoded.name),
                     changes.isEmpty() ? (bytesChanged ? tr("Diferenças em campos técnicos do perfil") : tr("Perfil idêntico")) : changes.join(", ")).arg(bytesChanged==1 ? tr("1 byte") : tr("%1 bytes").arg(bytesChanged));
@@ -365,6 +504,10 @@ public:
         if (!snapshot || section<0 || section>=int(sections.size())) return values;
         const auto &s=sections[section];
         for (int i=0;i<s.count;++i) values<<int(snapshot->profile.prefix[s.offset+i]);
+        if (section < int(stickCircularityOffsets.size()))
+            values << int(snapshot->profile.encode()[stickCircularityOffsets[section]]);
+        if (section == int(Section::vibration))
+            for (int offset:triggerVibrationOffsets) values << int(snapshot->profile.prefix[offset]);
         return values;
     }
     Q_INVOKABLE void saveSection(int section,const QVariantList &input) {
@@ -445,15 +588,12 @@ public:
         }
         return palette;
     }
+    bool lightsReading() const { return readingLights; }
     Q_INVOKABLE void loadLights() {
-        if (!ready()) return;
-        launch(tr("Lendo a iluminação…"),[r=*snapshot] {
-            QueryResult res; res.reading=r; Lights block{};
-            res.error=readLights(r,block);
-            if (!res.error && (block[0]!=0 || block[1]!=2 || block[7]<1 || block[7]>16)) res.error=LIBUSB_ERROR_NOT_SUPPORTED;
-            if (!res.error) res.lights=block;
-            return res;
-        });
+        if (ready()) queryLights(snapshot, false);
+    }
+    Q_INVOKABLE void loadActiveLights() {
+        if (!busy()) queryLights(outdated ? std::nullopt : snapshot, true);
     }
     Q_INVOKABLE bool lightsDiffer(int mode,int brightness,int speed,const QString &palette) const {
         auto block=editedLights(mode,brightness,speed,palette);
@@ -466,6 +606,9 @@ public:
         if (block!=leds) commitLights(*block);
     }
 signals:
+    void usbSetupChanged();
+    void firmwareCheckChanged();
+    void firmwareSimulationChanged();
     void lightsRead();
     void hardwareRead();
     void hardwareInterrupted();
@@ -501,6 +644,25 @@ private:
             }
         }
         return edited;
+    }
+    void queryLights(std::optional<Reading> cached, bool followActiveSlot) {
+        readingLights=true;
+        launch(tr("Lendo a iluminação…"),[cached,followActiveSlot] {
+            QueryResult res;
+            Lights block{};
+            if (cached) {
+                res.reading=*cached;
+                res.error=readLights(res.reading,block);
+            }
+            if (!cached || (followActiveSlot && res.error==LIBUSB_ERROR_BUSY)) {
+                res.error=readController(Query::profile,res.reading);
+                if (!res.error) res.error=readLights(res.reading,block);
+            }
+            if (!res.error && (block[0]!=0 || block[1]!=2 || block[7]<1 || block[7]>16))
+                res.error=LIBUSB_ERROR_NOT_SUPPORTED;
+            if (!res.error) res.lights=block;
+            return res;
+        });
     }
     bool ready() const { return editable() && !pending; }
     void notify(const QString &msg) { successMessage=false; result=msg; emit changed(); }
@@ -544,10 +706,91 @@ private:
         for (auto unit:units) { if (!unit || unit==0xffff) break; name.append(QChar(unit)); }
         return name.isEmpty()?tr("Sem nome"):name;
     }
+    void retryAfterUsbSetup(QString message) {
+        usbSetupReadPending=!busy();
+        finishUsbSetup(std::move(message));
+        if (usbSetupReadPending) readProfile();
+    }
+    void finishUsbSetup(QString message) {
+        usbInstalling=false;
+        usbInstallResult=std::move(message);
+        emit usbSetupChanged();
+    }
+    void advanceFirmwareSimulation() {
+        const auto offset=simulationFlash.size();
+        if (offset < simulationImage.size()) {
+            simulationFlash.append(simulationImage.mid(offset,256));
+            simulationStatus = simulationFlash.size() < simulationImage.size()
+                ? tr("Simulação · Transferindo blocos de teste…")
+                : tr("Simulação · Verificando a leitura de retorno…");
+        } else {
+            simulationTimer.stop();
+            QByteArray readback=simulationFlash;
+            if (simulationCorruptReadback) readback[0]=char(readback[0] ^ 1);
+            const auto digest=[](const QByteArray &data) { return QCryptographicHash::hash(data,QCryptographicHash::Sha256); };
+            simulationStatus=digest(readback)==digest(simulationImage)
+                ? tr("Simulação concluída · Dados conferidos · Versão simulada 6.9.3.0")
+                : tr("Simulação interrompida · A leitura de retorno não confere.");
+        }
+        emit firmwareSimulationChanged();
+    }
+    static QString firmwareVersion(const Reading &reading) {
+        const auto major=reading.header[1], minor=reading.header[2];
+        return QStringLiteral("%1.%2.%3.%4").arg(major >> 4)
+            .arg(major & 15).arg(minor >> 4).arg(minor & 15);
+    }
+    void finishFirmwareCheck(QString message) {
+        firmwareLookupRunning=false;
+        firmwareLookupResult=std::move(message);
+        emit firmwareCheckChanged();
+    }
+    void queryFirmwareCatalog(const Reading &reading) {
+        const int model=reading.header[0];
+        if (model!=85) {
+            finishFirmwareCheck(tr("O catálogo do Padloom não está configurado para o modelo %1.").arg(model));
+            return;
+        }
+        const auto installed=firmwareVersion(reading);
+        const auto summary=tr("Modelo %1 · Firmware instalado %2").arg(model).arg(installed);
+        firmwareLookupResult=summary+'\n'+tr("Consultando o catálogo da Flydigi…");
+        emit firmwareCheckChanged();
+
+        const QString appVersion=QStringLiteral("4.2.3.1");
+        QNetworkRequest request(QUrl(QStringLiteral("https://api.flydigi.com/pc/Update/firmware")));
+        request.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));
+        request.setRawHeader("appversion",appVersion.toLatin1());
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+        request.setTransferTimeout(10000);
+        const QJsonObject body{{"device_code","f4"},{"device_id",model},
+            {"app_version",appVersion},{"main_chip",installed}};
+        auto *reply=firmwareNetwork.post(request,QJsonDocument(body).toJson(QJsonDocument::Compact));
+        connect(reply,&QNetworkReply::finished,this,[this,reply,installed,summary] {
+            reply->deleteLater();
+            QString outcome;
+            if (reply->error()!=QNetworkReply::NoError) {
+                outcome=tr("Falha ao consultar a Flydigi: %1").arg(reply->errorString());
+            } else {
+                const auto response=QJsonDocument::fromJson(reply->readAll()).object();
+                const auto data=response.value("data").toObject();
+                const auto version=data.value("chip_list").toObject().value("main_chip").toObject().value("version").toString();
+                static const QRegularExpression format(QStringLiteral("^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$"));
+                const int code=response.value("code").toInt(-1);
+                if (code==0 && data.value("device_code").toString()==QStringLiteral("f4") && format.match(version).hasMatch()) {
+                    outcome = QVersionNumber::fromString(version)>QVersionNumber::fromString(installed)
+                        ? tr("Versão %1 disponível. Use o atualizador oficial para instalar.").arg(version)
+                        : tr("O catálogo informou a versão %1.").arg(version);
+                } else if (code==1 && response.value("data").isNull()) {
+                    outcome=tr("A Flydigi não forneceu uma imagem para esta combinação de modelo e versão.");
+                } else {
+                    outcome=tr("O catálogo não retornou uma versão que o Padloom pudesse verificar.");
+                }
+            }
+            finishFirmwareCheck(summary+'\n'+outcome);
+        });
+    }
     QString describe(const Reading &reading) const {
-        const auto [model, major, minor, slot] = reading.header;
-        QString identity = tr("Modelo %1, firmware %2.%3.%4.%5").arg(model).arg(major >> 4)
-                              .arg(major & 15).arg(minor >> 4).arg(minor & 15);
+        const int model=reading.header[0], slot=reading.header[3];
+        const auto identity=tr("Modelo %1, firmware %2").arg(model).arg(firmwareVersion(reading));
         if (slot == 0) return identity;
         auto name=profileName(reading.profile.name);
         return tr("Perfil ativo · Slot %1 · %2").arg(slot).arg(name) + '\n' + identity;
@@ -578,9 +821,23 @@ private:
     int stagedSlot=0;
     ProfileBytes stagedProfile{};
     std::optional<Lights> stagedLights;
+    int lastUsbError=0;
     bool outdated=false;
     bool successMessage=false;
     bool pending = false;
+    bool readingLights=false;
+    QProcess usbSetup;
+    bool usbInstalling=false;
+    bool usbSetupReadPending=false;
+    QString usbInstallResult;
+    QNetworkAccessManager firmwareNetwork;
+    QTimer simulationTimer;
+    QByteArray simulationImage, simulationFlash;
+    bool simulationCorruptReadback=false;
+    QString simulationStatus;
+    bool firmwareIdentityPending=false;
+    bool firmwareLookupRunning=false;
+    QString firmwareLookupResult;
     QFutureWatcher<QueryResult> reader;
     QString result;
 };

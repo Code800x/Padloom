@@ -112,6 +112,15 @@ ColumnLayout {
             }
         }
 
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Theme.secondary
+            text: axisMonitor.reportRate > 0
+                ? qsTr("Eventos recebidos: %1 Hz durante o movimento").arg(axisMonitor.reportRate)
+                : qsTr("Mova um analógico continuamente para medir a taxa de eventos do Linux.")
+        }
+
         StickMonitor { Layout.fillWidth: true; axes: live.axes }
 
         GridLayout {

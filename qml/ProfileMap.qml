@@ -19,9 +19,17 @@ Rectangle {
     }
     property int selected: -1
     readonly property var keys: ["↑","→","↓","←","A","B","Select","X","Y","Start","LB","RB","LT","RT","LS","RS","C","Z","M1","M2","M3","M4"]
+    readonly property var keyNames: [
+        qsTr("Cima"), qsTr("Direita"), qsTr("Baixo"), qsTr("Esquerda"),
+        "", "", qsTr("Seleção"), "", "", qsTr("Início"),
+        qsTr("Ombro esq."), qsTr("Ombro dir."),
+        qsTr("Gatilho esq."), qsTr("Gatilho dir."),
+        qsTr("Clique esq."), qsTr("Clique dir."),
+        "", "", qsTr("Traseiro"), qsTr("Traseiro"), qsTr("Traseiro"), qsTr("Traseiro")
+    ]
     readonly property var leftKeys: visibleKeys(rear ? Locations.rearLeft : Locations.frontLeft)
     readonly property var rightKeys: visibleKeys(rear ? Locations.rearRight : Locations.frontRight)
-    readonly property int lane: Math.min(171, width*.235)
+    readonly property int lane: Math.min(176, width*.237)
     readonly property var info: assignments[selected]
     function shortTarget(entry, key) {
         let id = entry.destination===255 ? key : entry.destination
@@ -37,13 +45,68 @@ Rectangle {
     onRightKeysChanged: Qt.callLater(selectFirst)
     onLeftKeysChanged: Qt.callLater(selectFirst)
     onAssignmentsChanged: Qt.callLater(selectFirst)
-    implicitHeight: (rear ? 286 : 356) + Math.min(84, Math.max(0,(width-840)*0.16))
+    implicitHeight: (rear ? 292 : 394) + Math.min(84, Math.max(0,(width-840)*0.16))
     color: Theme.ink; radius: Theme.panelRadius
     PrismSurface { anchors.fill: parent }
+    Canvas {
+        id: atmosphere
+        anchors.fill: parent
+        visible: Theme.dark
+        opacity: 0.92
+        readonly property url artwork: Qt.resolvedUrl("art/padloom-stage.png")
+        Component.onCompleted: loadImage(artwork)
+        onImageLoaded: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            const ctx=getContext("2d")
+            ctx.clearRect(0,0,width,height)
+            if (!isImageLoaded(artwork) || width<=0 || height<=0) return
+            const r=Math.min(Theme.panelRadius,width/2,height/2)
+            ctx.save()
+            ctx.beginPath()
+            ctx.moveTo(r,0)
+            ctx.lineTo(width-r,0)
+            ctx.quadraticCurveTo(width,0,width,r)
+            ctx.lineTo(width,height-r)
+            ctx.quadraticCurveTo(width,height,width-r,height)
+            ctx.lineTo(r,height)
+            ctx.quadraticCurveTo(0,height,0,height-r)
+            ctx.lineTo(0,r)
+            ctx.quadraticCurveTo(0,0,r,0)
+            ctx.closePath()
+            ctx.clip()
+            ctx.drawImage(artwork,0,0,width,height)
+            ctx.restore()
+        }
+    }
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.panelRadius
+        color: "transparent"
+        border.color: Theme.panelBorder
+    }
     RowLayout {
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.top: parent.top; anchors.margins: 14
-        Label { Layout.fillWidth: true; text: map.profileName; font.bold: true; font.pixelSize: 15; color: Theme.text; elide: Text.ElideRight }
+        anchors.top: parent.top; anchors.margins: 18
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+            Label {
+                text: qsTr("Mapa de botões")
+                font.weight: Font.DemiBold
+                font.pixelSize: map.width < 600 ? 16 : 22
+                color: Theme.text
+            }
+            Label {
+                Layout.fillWidth: true
+                text: map.profileName
+                textFormat: Text.PlainText
+                font.pixelSize: 11
+                color: Theme.secondary
+                elide: Text.ElideRight
+            }
+        }
         AbstractButton {
             id: filter
             text: qsTr("Só alterados"); checkable: true; checked: map.customOnly
@@ -61,7 +124,7 @@ Rectangle {
     Item {
         id: stage
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top; anchors.topMargin: 53
+        anchors.top: parent.top; anchors.topMargin: 69
         anchors.bottom: details.top; anchors.bottomMargin: 5
         width: Math.min(parent.width-24,1080)
         Image {
@@ -79,6 +142,15 @@ Rectangle {
                 required property int index
                 required property var modelData
                 anchors.fill: parent
+                Rectangle {
+                    visible: side.modelData.length > 0
+                    x: side.index === 0 ? 0 : side.width - map.lane
+                    width: map.lane
+                    height: side.height
+                    radius: 12
+                    color: Theme.ink
+                    opacity: Theme.dark ? 0.58 : 0.68
+                }
                 Repeater {
                     model: side.modelData
                     Item {
@@ -92,7 +164,7 @@ Rectangle {
                         readonly property real tipX: pad.x+modelData[1]*pad.width/520
                         readonly property real tipY: pad.y+modelData[2]*pad.height/300
                         anchors.fill: parent
-                        readonly property real endX: side.index===0 ? map.lane : width-map.lane
+                        readonly property real endX: side.index===0 ? map.lane-4 : width-map.lane+4
                         readonly property real rowY: (index+.5)*height/side.modelData.length
                         z: tracing ? 2 : 0
                         Rectangle {
@@ -101,7 +173,8 @@ Rectangle {
                             width: Math.hypot(tag.tipX-tag.endX,tag.tipY-tag.rowY); height: tag.active ? 2 : 1
                             transformOrigin: Item.TopLeft
                             rotation: Math.atan2(tag.tipY-tag.rowY, tag.tipX-tag.endX)*180/Math.PI
-                            color: tag.active ? Theme.signalColor : Theme.muted; opacity: tag.active ? 1 : .85
+                            color: tag.active ? Theme.accent : Theme.muted
+                            opacity: tag.active ? .95 : .65
                         }
                         Rectangle {
                             x: tag.tipX-width/2; y: tag.tipY-height/2; width: tag.tracing ? 10 : 5; height: width; radius: width/2
@@ -118,26 +191,65 @@ Rectangle {
                         }
                         AbstractButton {
                             id: callout
-                            x: side.index===0 ? 0 : tag.endX; y: tag.rowY-height/2
-                            width: map.lane; height: 27; hoverEnabled: true
+                            x: side.index===0 ? 4 : tag.endX; y: tag.rowY-height/2
+                            width: map.lane-8
+                            height: Math.min(33, Math.max(24, side.height/side.modelData.length - 4))
+                            hoverEnabled: true
+                            Accessible.checkable: true
                             Accessible.checked: tag.active
                             Accessible.name: controller.buttons[tag.key]+" → "+(tag.entry ? tag.entry.detail : "")
                             ToolTip.delay: 550; ToolTip.visible: hovered || visualFocus; ToolTip.text: Accessible.name
                             onClicked: map.selected=tag.key
                             background: Rectangle {
-                                radius: Theme.insetRadius; color: tag.active ? Theme.selection : callout.hovered ? Theme.hover : Theme.field
-                                border.color: callout.visualFocus ? Theme.focus : tag.active ? Theme.accent : Theme.panelBorder
+                                radius: 9
+                                border.color: callout.visualFocus ? Theme.focus : tag.active ? Theme.accent : "transparent"
                                 border.width: callout.visualFocus ? 2 : 1
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop {
+                                        position: 0
+                                        color: tag.active ? Theme.selection : callout.hovered ? Theme.hover : "transparent"
+                                    }
+                                    GradientStop {
+                                        position: 1
+                                        color: tag.active ? Theme.hover : callout.hovered ? Theme.field : "transparent"
+                                    }
+                                }
                             }
                             contentItem: RowLayout {
-                                spacing: 3
-                                Text { Layout.leftMargin: 7; text: (tag.active ? "✓ " : "")+map.keys[tag.key]; color: Theme.text; font.bold: true; font.pixelSize: 12 }
-                                Text { text: "→"; color: Theme.muted }
-                                Text {
-                                    Layout.fillWidth: true; Layout.rightMargin: 3
-                                    text: tag.entry ? map.shortTarget(tag.entry,tag.key) : "—"
-                                    color: tag.entry && tag.entry.custom ? Theme.signalColor : Theme.secondary
-                                    elide: Text.ElideRight; font.pixelSize: 12
+                                spacing: 5
+                                Rectangle {
+                                    Layout.leftMargin: 5
+                                    Layout.preferredWidth: Math.max(22, keyText.implicitWidth + 9)
+                                    Layout.preferredHeight: Math.min(22, callout.height - 6)
+                                    radius: 6
+                                    color: tag.active ? Theme.accent : Theme.surface
+                                    border.color: tag.active ? Theme.accent : Theme.stroke
+                                    Label {
+                                        id: keyText
+                                        anchors.centerIn: parent
+                                        text: map.keys[tag.key]
+                                        color: tag.active ? Theme.ink : Theme.text
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.rightMargin: 6
+                                    text: tag.entry?.custom ? "→ " + map.shortTarget(tag.entry,tag.key) : map.keyNames[tag.key]
+                                    color: tag.entry?.custom ? Theme.accent : Theme.secondary
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 11
+                                    font.weight: tag.entry?.custom ? Font.DemiBold : Font.Normal
+                                }
+                                Rectangle {
+                                    Layout.rightMargin: 8
+                                    Layout.preferredWidth: 4
+                                    Layout.preferredHeight: 4
+                                    visible: tag.active
+                                    radius: 2
+                                    color: Theme.accent
                                 }
                             }
                         }
@@ -149,16 +261,53 @@ Rectangle {
     Rectangle {
         id: details
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-        anchors.margins: 6
-        height: Math.max(40,detailLabel.implicitHeight+12)
-        radius: Theme.cardRadius; color: Theme.panel
+        anchors.margins: 8
+        height: Math.max(51,detailsContent.implicitHeight+10)
+        radius: Theme.cardRadius
+        color: Theme.field
+        border.color: Theme.panelBorder
         RowLayout {
-            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 4; spacing: 8
-            Label {
-                id: detailLabel
-                Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                text: map.info ? controller.buttons[map.selected]+"   →   "+map.info.detail : map.customOnly ? qsTr("Nenhuma atribuição alterada nesta face.") : ""
-                color: Theme.text; font.weight: Font.DemiBold
+            id: detailsContent
+            anchors.fill: parent
+            anchors.leftMargin: 11
+            anchors.rightMargin: 6
+            spacing: 10
+            Rectangle {
+                visible: !!map.info
+                Layout.preferredWidth: Math.max(28, currentKey.implicitWidth+12)
+                Layout.preferredHeight: 28
+                radius: 8
+                color: Theme.selection
+                border.color: Theme.stroke
+                Label {
+                    id: currentKey
+                    anchors.centerIn: parent
+                    text: map.keys[map.selected] || ""
+                    color: Theme.accent
+                    font.weight: Font.DemiBold
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    text: map.info ? controller.buttons[map.selected]
+                        : map.customOnly ? qsTr("Nenhuma atribuição alterada nesta face.") : ""
+                    color: Theme.text
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    visible: !!map.info
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    text: map.info ? (map.info.custom ? qsTr("Destino: %1").arg(map.info.detail) : qsTr("Função original")) : ""
+                    color: Theme.secondary
+                    font.pixelSize: 11
+                }
             }
             StudioButton {
                 visible: map.customOnly && map.selected<0

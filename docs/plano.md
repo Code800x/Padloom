@@ -80,3 +80,8 @@ O usuário confirmou M2 → A no Gamepad Tester antes e depois de reconectar o c
 O editor de remapeamento simples passou a cobrir as 22 entradas de jogo do Vader 4 Pro (IDs 0–21) e o destino de identidade FF. A tabela ocupa três bytes por entrada a partir do offset 13. Converter uma atribuição em simples substitui o destino e zera os dois campos de repetição. A escrita envia os fragmentos alterados da entrada com índices relativos e conserva o restante do perfil. O teste sintético reconstrói os 840 bytes para 22 origens × 23 destinos, incluindo entradas que cruzam o limite de fragmento e o retorno da versão de FFFF para 0000. M1 e M2 têm confirmação física; a cobertura dos demais pares foi verificada em memória.
 
 Etapa 4, entrada ao vivo (0.2.0): a aba de analógicos e gatilhos consulta os seis eixos evdev do controle a cada 40 ms enquanto visível. Uma leitura física via QML mostrou limites de −32768 a 32767 para LX/LY/RX/RY e de 0 a 255 para LT/RT. O ensaio validou a aquisição e o fechamento do monitor ao trocar de aba. Medidas de percurso físico e ajuste de zonas mortas ficam para o incremento seguinte.
+
+
+## Ensaio no firmware 6.9.3.3
+
+No Vader 4 Pro modelo 85 por USB em XInput, os quatro slots foram lidos com 840 bytes por perfil. A iluminação e os ajustes globais também responderam à consulta. No slot ativo 3, gravei um nome temporário, reli o valor e restaurei o perfil original. A comparação final dos quatro slots com os backups confirmou todos os bytes. O firmware 6.9.3.3 exigiu confirmar o slot por consulta separada e aguardar a conclusão da gravação antes da reativação.

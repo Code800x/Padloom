@@ -8,7 +8,7 @@ ColumnLayout {
     required property var entries
     required property int slot
     required property bool canReview
-    signal reviewRequested(string path, bool lighting)
+    signal reviewRequested(string path, bool lighting, int originSlot)
     property int pageIndex: 0
     // 0 todas, 1 perfis, 2 iluminação
     property int typeFilter: 0
@@ -117,7 +117,7 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                     text: qsTr("Revisar…"); enabled: history.canReview
                     Accessible.name: qsTr("Revisar cópia · %1").arg(record.modelData.label)
-                    onClicked: history.reviewRequested(record.modelData.path,record.modelData.lighting)
+                    onClicked: history.reviewRequested(record.modelData.path,record.modelData.lighting,record.modelData.slot)
                 }
             }
         }

@@ -64,8 +64,12 @@ ColumnLayout {
         function onProfileRead() { if(device.recovering && controller.editable) controller.queryHardware() }
         function onHardwareRead() { if(device.recovering) device.reconcile() }
  }
-    StudioSegments {
-        options: [qsTr("Ajustes"),qsTr("Calibração"),qsTr("Informações")]
+    FeaturePicker {
+        options: [
+            { icon: "device", title: qsTr("Ajustes") },
+            { icon: "sticks", title: qsTr("Calibração") },
+            { icon: "profiles", title: qsTr("Informações") }
+        ]
         currentIndex: device.tab
         onActivated: index=>device.tab=index
     }
@@ -73,24 +77,53 @@ ColumnLayout {
         visible: device.tab===0; Layout.fillWidth: true
         StudioButton { objectName: "readHardwareButton"; text: qsTr("Ler ajustes do dispositivo"); enabled: controller.editable; onClicked: controller.queryHardware() }
         Label { visible: text.length>0; text: device.report; Layout.fillWidth: true; wrapMode: Text.Wrap }
-        Repeater {
-            model: device.values.length===11 ? device.labels : []
-            RowLayout {
-                required property int index
-                required property string modelData
-                Layout.fillWidth: true
-                ColumnLayout {
+        GridLayout {
+            Layout.fillWidth: true
+            columns: width >= 420 ? 2 : 1
+            columnSpacing: 8
+            rowSpacing: 8
+            Repeater {
+                model: device.values.length === 11 ? device.labels : []
+                Pane {
+                    id: settingCard
+                    required property int index
+                    required property string modelData
                     Layout.fillWidth: true
-                    Label { text: modelData; font.weight: Font.DemiBold }
-                    Label { visible: index<3; text: device.hints[index] || ""; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true; color: Theme.secondary }
-                }
-                StudioSelect {
-                    Layout.preferredWidth: 128
-                    model: device.options[index]; currentIndex: device.codes[index].indexOf(device.values[device.offsets[index]])
-                    enabled: controller.editable && (index<3 || currentIndex>=0)
-                    displayText: device.display(index,device.values[device.offsets[index]])
-                    Accessible.name: modelData
-                    onActivated: n=>device.change(index,n)
+                    Layout.preferredWidth: 1
+                    Layout.fillHeight: true
+                    padding: 10
+                    background: Rectangle {
+                        radius: Theme.cardRadius
+                        color: Theme.surface
+                        border.color: Theme.panelBorder
+                    }
+                    contentItem: ColumnLayout {
+                        spacing: 4
+                        Label {
+                            Layout.fillWidth: true
+                            text: settingCard.modelData
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            visible: settingCard.index < device.hints.length
+                            text: device.hints[settingCard.index] || ""
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                            color: Theme.secondary
+                        }
+                        Item { Layout.fillHeight: true }
+                        StudioSelect {
+                            Layout.fillWidth: true
+                            model: device.options[settingCard.index]
+                            currentIndex: device.codes[settingCard.index].indexOf(device.values[device.offsets[settingCard.index]])
+                            enabled: controller.editable && (settingCard.index < 3 || currentIndex >= 0)
+                            displayText: device.display(settingCard.index,device.values[device.offsets[settingCard.index]])
+                            Accessible.name: settingCard.modelData
+                            onActivated: choice => device.change(settingCard.index,choice)
+                        }
+                    }
                 }
             }
         }
@@ -130,9 +163,98 @@ ColumnLayout {
     }
     ColumnLayout {
         visible: device.tab===2; Layout.fillWidth: true
-        StudioButton { text: qsTr("Consultar firmware"); onClicked: controller.identify() }
-        Label { text: qsTr("Para atualizar, use o Space Station ou o Game Center da Flydigi."); wrapMode: Text.Wrap; Layout.fillWidth:true }
-        StudioButton { text: qsTr("Abrir downloads da Flydigi"); onClicked: Qt.openUrlExternally("https://shops.flydigi.com/pages/game-center") }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.faint }
+        Label { text: qsTr("Acesso USB"); font.weight: Font.DemiBold }
+        StudioButton {
+            objectName: "deviceGrantUsbAccess"
+            text: controller.usbSetupRunning ? qsTr("Aplicando regra…") : qsTr("Conceder acesso USB")
+            enabled: !controller.busy && !controller.usbSetupRunning
+            onClicked: controller.grantUsbAccess()
+        }
+        Label {
+            visible: text.length > 0
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: controller.usbSetupStatus
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.faint }
+        Label { text: qsTr("Firmware"); font.weight: Font.DemiBold }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            StudioButton {
+                text: qsTr("Ler versão instalada")
+                enabled: !controller.busy
+                onClicked: controller.identify()
+            }
+            StudioButton {
+                text: controller.firmwareCheckBusy ? qsTr("Consultando…") : qsTr("Verificar atualizações")
+                enabled: !controller.busy && !controller.firmwareCheckBusy
+                onClicked: controller.checkFirmwareUpdate()
+            }
+            StudioButton {
+                text: qsTr("Atualizador oficial da Flydigi")
+                onClicked: Qt.openUrlExternally("https://shops.flydigi.com/pages/game-center")
+            }
+        }
+        Label {
+            visible: text.length > 0
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: controller.firmwareCheckStatus
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.faint }
+        StudioButton {
+            id: simulationToggle
+            objectName: "toggleFirmwareSimulation"
+            Layout.fillWidth: true
+            checkable: true
+            text: checked ? qsTr("Ocultar simulação de firmware") : qsTr("Mostrar simulação de firmware")
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: simulationToggle.checked || controller.firmwareSimulationRunning
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Reinstala a versão 6.9.3.0 em um dispositivo simulado, com dados de teste em memória.")
+            }
+            CheckBox {
+                id: corruptReadback
+                text: qsTr("Simular falha na verificação")
+                enabled: !controller.firmwareSimulationRunning
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                StudioButton {
+                    objectName: "simulateFirmware"
+                    text: qsTr("Simular reinstalação")
+                    enabled: !controller.firmwareSimulationRunning
+                    onClicked: controller.simulateFirmwareUpdate(corruptReadback.checked)
+                }
+                StudioButton {
+                    visible: controller.firmwareSimulationRunning
+                    text: qsTr("Cancelar simulação")
+                    onClicked: controller.cancelFirmwareSimulation()
+                }
+            }
+            ProgressBar {
+                Layout.fillWidth: true
+                visible: controller.firmwareSimulationRunning
+                from: 0
+                to: 100
+                value: controller.firmwareSimulationProgress
+                Accessible.name: qsTr("Progresso da simulação de firmware")
+            }
+            Label {
+                visible: text.length > 0
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: controller.firmwareSimulationStatus
+            }
+        }
     }
     StudioDialog {
         id: confirm; width: Math.min(460,device.width); modal: true; anchors.centerIn: Overlay.overlay

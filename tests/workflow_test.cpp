@@ -15,6 +15,7 @@ std::array<Reading,4> profiles;
 int active=0;
 HardwareSettings global{0,0,0,0,0,1,2,14,0,0,0};
 std::atomic_bool failNext=false;
+std::atomic_bool denyNext=false;
 int writes=0, previewReads=0;
 bool partialHardware=false;
 int brightness=0;
@@ -22,6 +23,7 @@ int brightness=0;
 
 namespace padloom {
 int readController(Query query,Reading &out) {
+    if (denyNext.exchange(false)) return LIBUSB_ERROR_ACCESS;
     if (failNext.exchange(false)) return LIBUSB_ERROR_IO;
     out=profiles[active];
     if(query==Query::identify) out.header[3]=0;
@@ -44,7 +46,7 @@ int applyHardwareSettings(const Reading &,const HardwareSettings &base,const Har
     if(partialHardware) {partialHardware=false; global[5]=desired[5]; verified=1; return LIBUSB_ERROR_IO;}
     ++writes; verified=1; out=global=desired; return 0;
 }
-int readLights(const Reading &,Lights &out) { out={}; out[1]=2; out[6]=brightness; out[7]=1; out[8]=5; for(int i=0;i<10;++i) out[20+i*3]=100; return 0; }
+int readLights(const Reading &reading,Lights &out) { if (reading.header!=profiles[active].header) return LIBUSB_ERROR_BUSY; out={}; out[1]=2; out[6]=brightness; out[7]=1; out[8]=5; for(int i=0;i<10;++i) out[20+i*3]=100; return 0; }
 int saveLights(const Reading &,const Lights &,const Lights &,Reading &out) {out=profiles[active];++writes; return 0;}
 }
 
@@ -60,6 +62,21 @@ int main(int argc,char **argv) {
     }
     Controller controller;
     AxisMonitor monitor;
+    monitor.setHostMapping(4,KEY_SPACE);
+    if (monitor.hostMapping(4)!=KEY_SPACE || monitor.hostMapping(-1)!=0) return 27;
+    monitor.setHostMapping(4,KEY_POWER);
+    if (monitor.hostMapping(4)!=KEY_SPACE) return 27;
+    monitor.setHostProfile(1);
+    if (monitor.hostMapping(4)!=0) return 27;
+    monitor.setHostMapping(4,BTN_LEFT);
+    monitor.setHostProfile(2);
+    if (monitor.hostMapping(4)!=0) return 27;
+    monitor.setHostProfile(1);
+    if (monitor.hostMapping(4)!=BTN_LEFT || monitor.hostMappingActive()) return 27;
+    monitor.setHostMapping(4,0);
+    monitor.setHostProfile(0);
+    if (monitor.hostMapping(4)!=KEY_SPACE) return 27;
+    monitor.setHostMapping(4,0);
     QQmlApplicationEngine engine;
     int warnings=0;
     QObject::connect(&engine,&QQmlEngine::warnings,[&](const QList<QQmlError> &list){warnings+=list.size();for(const auto &e:list) fprintf(stderr,"%s\n",qPrintable(e.toString()));});
@@ -78,15 +95,43 @@ int main(int argc,char **argv) {
     };
     auto settle=[&] {
         QElapsedTimer time;time.start();
-        while(controller.busy() && time.elapsed()<5000) {app.processEvents();QThread::msleep(1);}
+        do {
+            app.processEvents();
+            if (controller.busy()) QThread::msleep(1);
+        } while ((controller.busy() || root->property("lightingReadQueued").toBool()) && time.elapsed()<5000);
         app.processEvents();
-        if(controller.busy()) qFatal("worker timed out");
+        if (controller.busy() || root->property("lightingReadQueued").toBool()) qFatal("worker timed out");
     };
     auto check=[&](const char *code) {
         if(!eval(code).toBool()) qFatal("Workflow assertion: %s",code);
     };
     settle();
     check("controller.slot===1 && controller.editable");
+    auto waitForVisualState = [&](const char *state) {
+        QElapsedTimer timer;
+        timer.start();
+        do {
+            app.processEvents();
+            if (eval(state).toBool()) return;
+            QThread::msleep(2);
+        } while (timer.elapsed()<3000);
+        qFatal("Visual transition timed out: %s", state);
+    };
+    eval("page=1");
+    check("pageReveal.running && pageContents.opacity<1 && pageOffset.y>0");
+    eval("openMappingEditor(0)");
+    check("mappingDialog.visible && !mappingDialog.opened && mappingDialog.scale<1");
+    waitForVisualState("mappingDialog.opened && mappingDialog.opacity===1 && mappingDialog.scale===1 && !pageReveal.running");
+    check("pageContents.opacity===1 && pageOffset.y===0");
+    eval("mappingDialog.close()");
+    check("mappingDialog.visible && !mappingDialog.opened");
+    waitForVisualState("!mappingDialog.visible");
+
+    eval("Theme.motionEnabled=false; page=0; openMappingEditor(0)");
+    check("mappingDialog.opened && mappingDialog.scale===1 && !pageReveal.running");
+    eval("mappingDialog.close()");
+    check("!mappingDialog.visible");
+
     check("controller.slotNames[0].endsWith('A') && controller.slotNames[1].endsWith('B') && controller.slotNames[2].endsWith('C') && controller.slotNames[3].endsWith('D')");
     controller.exportFile(backupPath);
     QDir backupDir(controller.backupFolder());
@@ -111,15 +156,15 @@ int main(int argc,char **argv) {
     check("backupHistory.matches.length===1 && !backupHistory.matches[0].lighting");
     eval("historyItems=controller.backupHistory()");
     check("backupHistory.matches.length===0 && backupHistory.emptyState.action==='scope'");
-    eval("previewFile(backupPath,false)");
-    check("confirmImport.visible && backupSummary.identical && backupSummary.fileName==='Perfil de torneio.bin'");
+    eval("backupHistory.reviewRequested(backupPath,false,2)");
+    check("confirmImport.visible && confirmImport.originSlot===2 && backupSummary.identical && backupSummary.fileName==='Perfil de torneio.bin'");
     eval("confirmImport.reject()");
     QFile changed(backupPath);
     if(!changed.open(QIODevice::ReadWrite) || !changed.seek(targetOffset(static_cast<GamepadButton>(0))) ||
        changed.write("\x05",1)!=1) return 16;
     changed.close();
     eval("previewFile(backupPath,false)");
-    check("confirmImport.visible && !backupSummary.identical && backupSummary.summary.includes('Botões e turbo')");
+    check("confirmImport.visible && confirmImport.originSlot===0 && !backupSummary.identical && backupSummary.summary.includes('Botões e turbo')");
     eval("confirmImport.reject()");
     if(writes) return 17;
     for(int slot=2;slot<=4;++slot) {
@@ -127,6 +172,25 @@ int main(int argc,char **argv) {
         if(controller.busy() || controller.viewedSlot()!=slot || active!=0 || previewReads) return 11;
     }
     controller.inspectSlot(1);
+    check("profileOverview.visible && !profileMap.visible");
+    auto clickOverview = [&](const char *objectName) {
+        const auto action=QStringLiteral(R"JS((function click(node) {
+            if (node.objectName === '%1' && node.enabled && node.visible) {
+                node.clicked();
+                return true;
+            }
+            return Array.from(node.children).some(click);
+        })(profileOverview))JS").arg(QString::fromLatin1(objectName));
+        if (!eval(action).toBool()) qFatal("Overview control unavailable: %s",objectName);
+    };
+    clickOverview("overviewFeature1");
+    check("page===1");
+    eval("page=0");
+    clickOverview("overviewHotspot4");
+    check("profileMap.visible && !profileOverview.visible && profileMap.selected===4");
+    eval("profileMapOpen=false");
+    clickOverview("openProfileMap");
+    check("profileMap.visible && !profileOverview.visible");
     // Navigate the face selector using actual key events, including focus transfer.
     check(R"JS((function focusSegment(item) {
         if(item.text==="Frente" && item.activeFocusOnTab) { item.forceActiveFocus(); return true }
@@ -159,11 +223,47 @@ int main(int argc,char **argv) {
     activateSelectedSlot();
     check("page===0 && controller.slot===1 && profileMap.activeSlot");
     eval("profileMap.editRequested(0)");
-    check("page===1 && source.currentIndex===0");
+    check("page===0 && mappingDialog.visible && mappingDialog.modal && source.currentIndex===0");
+    eval("mappingDialog.close()");
 
     auto theme=root->findChild<QQuickItem*>("themeSelector");
     auto refresh=root->findChild<QQuickItem*>("refreshProfiles");
     if(!theme || !refresh) return 12;
+    denyNext=true; controller.checkFirmwareUpdate();
+    check("controller.firmwareCheckBusy");
+    settle();
+    check("!controller.firmwareCheckBusy && controller.firmwareCheckStatus.includes('Acesso USB negado')");
+    check("controller.usbAccessDenied && controller.stale && !controller.editable");
+    auto *grantAccess=root->findChild<QQuickItem*>("grantUsbAccess");
+    if (!grantAccess || !grantAccess->isVisible() || !grantAccess->isEnabled()) return 29;
+    controller.readProfile(); settle();
+    check("!controller.usbAccessDenied && controller.editable");
+    if (grantAccess->isVisible()) return 29;
+    auto settleSimulation=[&] {
+        QElapsedTimer time;
+        time.start();
+        while(controller.firmwareSimulationRunning() && time.elapsed()<3000) {
+            app.processEvents();
+            QThread::msleep(1);
+        }
+        if (controller.firmwareSimulationRunning()) qFatal("firmware simulation timed out");
+    };
+    auto *simulateButton=root->findChild<QQuickItem*>("simulateFirmware");
+    auto *toggleSimulation=root->findChild<QQuickItem*>("toggleFirmwareSimulation");
+    eval("page=9; device.tab=2");
+    if (!simulateButton || !toggleSimulation || simulateButton->isVisible()) return 28;
+    toggleSimulation->setProperty("checked",true);
+    if (!simulateButton->isVisible() || !QMetaObject::invokeMethod(simulateButton,"clicked")) return 28;
+    check("controller.firmwareSimulationRunning && !controller.busy");
+    settleSimulation();
+    check("controller.firmwareSimulationProgress===100 && controller.firmwareSimulationStatus.includes('Dados conferidos')");
+    controller.simulateFirmwareUpdate(true);
+    settleSimulation();
+    check("controller.firmwareSimulationStatus.includes('não confere') && controller.slot===1");
+    controller.simulateFirmwareUpdate(false);
+    controller.cancelFirmwareSimulation();
+    check("!controller.firmwareSimulationRunning && controller.firmwareSimulationProgress===0");
+    eval("page=1");
     auto gap=[&]{return refresh->x()-theme->x()-theme->width();};
     const auto idleGap=gap();
     controller.readProfile();
@@ -184,12 +284,35 @@ int main(int argc,char **argv) {
     eval("openDraft('1/mapping/0')"); settle(); check("controller.slot===1 && selectedTarget===5");
     controller.applyMapping(5); settle(); check("controller.currentTarget===5 && !Drafts.keys.length");
     eval("page=2; settings.put(1,127)"); check("settings.problem.length>0");
+    eval("page=6; (function openCapture(item) { if (item.text === 'Gravar…' && item.enabled) { item.clicked(); return true } return Array.from(item.children).some(openCapture) })(macroPanel)");
+    auto *captureDialog = root->findChild<QObject*>("macroCaptureDialog");
+    auto *applyCapture = root->findChild<QObject*>("applyMacroCapture");
+    if (!captureDialog || !applyCapture || !captureDialog->property("visible").toBool()) return 25;
+    monitor.transition(4,true,100000);
+    monitor.transition(4,false,132000);
+    monitor.transition(5,true,160000);
+    if (!applyCapture->property("enabled").toBool()
+        || !QMetaObject::invokeMethod(applyCapture,"clicked")) return 26;
+    check("macroPanel.encoded === '0 4 +\\n30 4 -\\n60 5 +\\n70 5 -'");
+    eval("macroPanel.undo()");
     eval("page=6; macroPanel.append(true)"); check("macroPanel.steps.length===2 && macroPanel.capacity===64");
     eval("macroPanel.moveSelection(0)");
     QKeyEvent lastEvent(QEvent::KeyPress,Qt::Key_End,Qt::NoModifier);
     QCoreApplication::sendEvent(qobject_cast<QQuickWindow*>(root),&lastEvent);
     check("macroPanel.selected===1 && !macroPanel.event.down");
-    controller.loadLights(); settle(); check("controller.lightPalette[0]==='#ff0000'");
+    eval("page=7"); settle();
+    check("lights.loaded && controller.lightPalette[0]==='#ff0000'");
+    eval("page=6");
+    brightness=30;
+    eval("page=7"); settle();
+    check("lights.current[1]===30");
+    controller.switchSlot(2); settle();
+    check("controller.slot===2 && lights.loaded && lights.current[1]===30");
+    eval("page=6");
+    active=0;
+    brightness=0;
+    eval("page=7"); settle();
+    check("controller.slot===1 && lights.loaded && lights.current[1]===0");
     eval("page=7; lights.setMode(2); page=9; controller.queryHardware()"); settle();
     eval("device.change(0,1)"); check("device.values[5]===2 && controller.hardware[5]===1");
     if(writes!=1) return 3;
@@ -203,7 +326,7 @@ int main(int argc,char **argv) {
     eval("lights.setMode(3)");
     check("lights.previewColors[0]==='#123456'");
     eval("lights.setMode(6)"); check("lights.previewColors.length===0");
-    eval("lights.setMode(3); controller.readProfile()"); settle();
+    eval("lights.setMode(3); page=6; controller.readProfile()"); settle();
     brightness=42;
     eval("openDraft('1/light/0')"); settle();
     check("conflict.visible && conflictKey==='1/light/0' && conflictText(false).includes('42%')");
@@ -237,6 +360,30 @@ int main(int argc,char **argv) {
     eval("livePanel.pressedKeys=[]; livePanel.lastKey=-1");
     if(!liveText("Leitura ativa") || !liveText("Ainda sem saída") || !liveText("Nenhum") ||
        !liveText("50%") || !liveText("100%") || liveText("LX")) return 15;
+    check(R"JS((function() {
+        function testButton(node) {
+            if (node.text === "Testar circularidade") return node;
+            for (const child of node.children) {
+                const button = testButton(child);
+                if (button) return button;
+            }
+            return null;
+        }
+        const button = testButton(livePanel);
+        if (!button) return false;
+        const original = livePanel.axes;
+        button.clicked();
+        for (let i = 0; i < 12; ++i) {
+            const angle = (i + 0.5) * Math.PI / 6;
+            const next = Array.from(original);
+            next[0] = {minimum: -100, maximum: 100, raw: 100 * Math.cos(angle)};
+            next[1] = {minimum: -100, maximum: 100, raw: 100 * Math.sin(angle)};
+            livePanel.axes = next;
+        }
+        livePanel.axes = original;
+        return !button.parent.recording && button.parent.covered === 12
+            && button.parent.errorPercent < 0.01;
+    })())JS");
     eval("livePanel.pressedKeys=[4,5]; livePanel.lastKey=5; livePanel.duration=120");
     check("livePanel.lastOutput.startsWith(controller.buttons[5]) && livePanel.lastOutput.endsWith('120 ms')");
     if(!liveText("2 ativos") || !liveText("A") || !liveText("B")) return 22;
@@ -250,7 +397,7 @@ int main(int argc,char **argv) {
         root->setProperty("width",width);
         app.processEvents();
         qobject_cast<QQuickWindow*>(root)->grabWindow();
-        const bool narrow=width==690;
+        const bool narrow=eval("livePanel.width < 560").toBool();
         if(triggerGrid->property("columns").toInt()!=(narrow ? 1 : 2) ||
            rawGrid->property("columns").toInt()!=(narrow ? 2 : 3)) return 24;
     }
@@ -267,12 +414,18 @@ int main(int argc,char **argv) {
         eval("page=0");
         app.processEvents();
         qobject_cast<QQuickWindow*>(root)->grabWindow();
-        if(eval("profileGrid.columns").toInt()!=(width==690 ? 2 : 4)) return 20;
-        if(width==690) {
-            // Keep the minimum height while expanding the labeled menu enough to overflow.
-            root->setProperty("width",850);
-            app.processEvents();
-            qobject_cast<QQuickWindow*>(root)->grabWindow();
+        check("profileGrid.columns === 4");
+        check(R"JS((function() {
+            if (navigationItems.count !== pages.length) return false;
+            for (let i = 0; i < navigationItems.count; ++i) {
+                const button = navigationItems.itemAt(i).button;
+                const position = button.mapToItem(navigationRail, 0, 0);
+                if (!button.visible || position.y < 0 || position.y + button.height > navigationRail.height)
+                    return false;
+            }
+            return true;
+        })())JS");
+        if (width==690) {
             auto pressNavKey = [&](int key) {
                 QKeyEvent press(QEvent::KeyPress,key,Qt::NoModifier);
                 QCoreApplication::sendEvent(root,&press);
@@ -281,27 +434,17 @@ int main(int argc,char **argv) {
             eval("navigationItems.itemAt(0).button.forceActiveFocus()");
             pressNavKey(Qt::Key_End);
             check("page===0 && activeFocusItem===navigationItems.itemAt(9).button");
-            check("navigationScroll.contentItem.contentY>0");
-            const char *focusedNavIsVisible = R"JS((function() {
-                const view = navigationScroll.contentItem;
-                const button = activeFocusItem;
-                const top = button.mapToItem(view, 0, 0).y;
-                return top>=-1 && top+button.height<=view.height+1;
-            })())JS";
-            check(focusedNavIsVisible);
             pressNavKey(Qt::Key_Up);
             check("page===0 && activeFocusItem===navigationItems.itemAt(8).button");
             pressNavKey(Qt::Key_Return);
             check("page===8 && activeFocusItem===navigationItems.itemAt(8).button");
             pressNavKey(Qt::Key_Home);
             check("page===8 && activeFocusItem===navigationItems.itemAt(0).button");
-            check(focusedNavIsVisible);
             pressNavKey(Qt::Key_Down);
             check("activeFocusItem===navigationItems.itemAt(1).button");
             pressNavKey(Qt::Key_Home);
             pressNavKey(Qt::Key_Return);
             check("page===0");
-            root->setProperty("width",width);
             app.processEvents();
             qobject_cast<QQuickWindow*>(root)->grabWindow();
         }
@@ -319,7 +462,44 @@ int main(int argc,char **argv) {
             }
             return [0,1,2,3].every(i=>{const tile=slotCards.itemAt(i);return fits(tile.contentItem,tile)});
         })())JS");
-        for(int page=0;page<10;++page) {root->setProperty("page",page);app.processEvents();}
+        for(int page=0;page<10;++page) {
+            root->setProperty("page",page);
+            app.processEvents();
+            check("featureWorkspace.visible===(page>0) && featureWorkspace.feature===page");
+        }
+        eval("page=1");
+        app.processEvents();
+        qobject_cast<QQuickWindow*>(root)->grabWindow();
+        if (width==1100) {
+            check(R"JS((function() {
+                const viewport = scroll.contentItem;
+                const before = featureWorkspace.mapToItem(workArea, 0, 0);
+                const previous = viewport.contentY;
+                viewport.contentY = Math.min(110, viewport.contentHeight - viewport.height);
+                const after = featureWorkspace.mapToItem(workArea, 0, 0);
+                const result = workArea.pinGuide && featureWorkspace.parent === pinnedGuideSlot
+                    && viewport.contentY > previous && after.x === before.x && after.y === before.y;
+                viewport.contentY = previous;
+                return result;
+            })())JS");
+        }
+        if (width==690) {
+            check("!workArea.pinGuide && featureWorkspace.parent===workspaceControls && featureWorkspace.compact");
+            const auto mapPosition=eval("scroll.contentItem.contentY = Math.min(100, scroll.contentItem.contentHeight - scroll.contentItem.height); scroll.contentItem.contentY").toDouble();
+            if (mapPosition<=0) return 32;
+            check(R"JS((function clickButton(item) {
+                if (item.objectName==="mappingButton12") { item.clicked(); return true }
+                return Array.from(item.children).some(clickButton)
+            })(scroll.contentItem))JS");
+            app.processEvents();
+            check("mappingDialog.visible && source.currentIndex===12 && mappingDialog.height<=height");
+            if (eval("scroll.contentItem.contentY").toDouble()!=mapPosition) return 33;
+            eval("mappingDialog.close()");
+            app.processEvents();
+            if (eval("scroll.contentItem.contentY").toDouble()!=mapPosition) return 34;
+        }
+        eval("page=2; featureWorkspace.openPage(3)");
+        check("page===3 && featureWorkspace.feature===3");
         eval("page=9; device.tab=0");app.processEvents();
         auto *read=root->findChild<QQuickItem*>("readHardwareButton");
         auto *window=qobject_cast<QQuickWindow*>(root);
@@ -330,6 +510,30 @@ int main(int argc,char **argv) {
         QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
         QCoreApplication::sendEvent(root,&tab);app.processEvents();if(read->hasActiveFocus()) return 10;
     }
+    const auto compatibleFirmware=profiles[active].header[2];
+    profiles[active].header[2]=0x33;
+    eval("page=1; controller.readProfile()");
+    settle();
+    eval("openMappingEditor(0)");
+    check("controller.editable && mappingDialog.visible && mappingEditor.visible && controller.installedFirmware==='6.9.3.3'");
+    profiles[active].header[2]=0x34;
+    eval("page=0; controller.readProfile()");
+    settle();
+    auto *summary=root->findChild<QObject*>("connectionSummary");
+    if (!summary || !summary->property("text").toString().contains("Somente leitura")) return 30;
+    check("!controller.editable && profileMap.visible && profileAvailability.text.includes('6.9.3.4')");
+    check("Array.from({length: 4},(_,i)=>slotCards.itemAt(i)).filter(card=>card.visible).length===1");
+    eval("page=1");
+    check("!mappingEditor.visible && activeAssignments.length===22");
+    profiles[active].header[2]=compatibleFirmware;
+    controller.readProfile(); settle();
+    const auto previousDrafts=eval("JSON.stringify(Drafts.entries)").toString();
+    eval("Drafts.entries={}; Drafts.put('1/name/0','A','Novo nome','Nome do perfil'); review.open(); review.discard('1/name/0')");
+    check("review.visible && !Drafts.keys.length && undoDiscard.visible");
+    eval("undoDiscard.clicked()");
+    check("Drafts.entries['1/name/0'].value==='Novo nome' && !undoDiscard.visible");
+    eval("review.close()");
+    eval("Drafts.entries=(" + previousDrafts + ")");
     eval("page=0; controller.readProfile(); close(); closeAfterOperation=true"); settle();app.processEvents();
     check("review.visible && visible");
     fprintf(stderr,"QML warnings %d, verified writes %d\n",warnings,writes);

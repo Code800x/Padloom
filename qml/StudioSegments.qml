@@ -44,6 +44,7 @@ Rectangle {
                 background: Rectangle {
                     radius: Theme.insetRadius
                     color: segment.checked ? Theme.selection : segment.hovered ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.quickMotion } }
                     border.width: segment.visualFocus ? 2 : 1
                     border.color: segment.visualFocus ? Theme.focus : segment.checked ? Theme.stroke : "transparent"
                 }
